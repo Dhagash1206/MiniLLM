@@ -1,14 +1,14 @@
-"""Answer questions with MiniLLM, grounded in Wikipedia passages (retrieval-augmented generation).
+"""Answer questions grounded in Wikipedia passages (retrieval-augmented generation).
 
-    python -m MiniLLM.RAG.Answer "What is the capital of Australia?"
+    python -m MiniLLM.RAG.Answer "What is the capital of Australia?"            # Qwen3-4B-Instruct, bf16
     python -m MiniLLM.RAG.Answer --compare "Who wrote Pride and Prejudice?"     # with vs without retrieval
     python -m MiniLLM.RAG.Answer --show-passages --top-k 2 "Who created Python?"
     python -m MiniLLM.RAG.Answer --offline "..."                                 # cached pages only
-    python -m MiniLLM.RAG.Answer --model checkpoints/sft/latest "..."            # default: newest local checkpoint
+    python -m MiniLLM.RAG.Answer --model checkpoints/sft/latest "..."            # a MiniLLM checkpoint instead
 
-Steps: Wikipedia search -> fetch + cache pages -> passages (project tokenizer) -> BM25 top 2-3 -> prompt that fits
-the context budget (1024 tokens, answer included) -> generate_text. SFT/DPO checkpoints get the ChatML prompt;
-base checkpoints get a plain "Question: ... Answer:" prompt, since they never saw ChatML.
+Steps: Wikipedia search -> fetch + cache pages -> passages (model tokenizer) -> BM25 top 2-3 -> prompt that fits
+the context budget (1024 tokens, answer included) -> generate_text. Instruct/SFT/DPO models get their chat template;
+base checkpoints get a plain "Question: ... Answer:" prompt, since they never saw a chat format.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import argparse
 import json
 import sys
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 
 import torch
 
@@ -39,8 +38,9 @@ DEFAULT_MAX_NEW_TOKENS = 128
 DEFAULT_TOP_K = 3
 DEFAULT_PAGES = 4
 DEFAULT_REPETITION_PENALTY = 1.15
-DEFAULT_MODEL_CANDIDATES = ("checkpoints/sft/latest", "checkpoints_local/sft/latest",
-                            "checkpoints/pretrain/latest", "checkpoints_local/pretrain/latest")
+# The 42M MiniLLM models could not use the passages (0/15 correct), so a pretrained instruct model answers by default.
+DEFAULT_MODEL = "hf:Qwen/Qwen3-4B-Instruct-2507"
+HF_DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 CHAT_MODEL_MARKERS = ("sft", "dpo", "instruct", "chat")
 INSTRUCTION = ("Answer the question using the Wikipedia passages. Reply in one or two sentences. "
                "If the passages do not contain the answer, say you don't know.")
@@ -165,16 +165,6 @@ class WikiRAG:
         return RAGAnswer(question, text.strip(), used, prompt_tokens, retrieved)
 
 
-def resolve_model_path(model_argument: str | None) -> str:
-    if model_argument:
-        return model_argument
-    for candidate in DEFAULT_MODEL_CANDIDATES:
-        folder = Path(candidate).parent
-        if folder.is_dir() and any(folder.glob("step-*")):
-            return candidate
-    raise FileNotFoundError(f"No MiniLLM checkpoint in {', '.join(DEFAULT_MODEL_CANDIDATES)}; pass --model")
-
-
 def default_tokenizer_dir(model_path: str) -> str | None:
     """MiniLLM checkpoints record the tokenizer they were trained with; HF models bring their own."""
     if model_path.startswith(HF_PREFIX):
@@ -184,8 +174,10 @@ def default_tokenizer_dir(model_path: str) -> str | None:
 
 
 def add_pipeline_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--model", default=None, help="checkpoint dir, hub:<repo>:<path> or hf:<repo> "
-                        "(default: newest of " + ", ".join(DEFAULT_MODEL_CANDIDATES) + ")")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="hf:<repo>, MiniLLM checkpoint dir or "
+                        "hub:<repo>:<path> (default: %(default)s)")
+    parser.add_argument("--dtype", choices=sorted(HF_DTYPES), default="bfloat16",
+                        help="weights dtype for hf: models (default: %(default)s)")
     parser.add_argument("--tokenizer", default=None, help="default: the tokenizer recorded in the checkpoint")
     prompt_style = parser.add_mutually_exclusive_group()
     prompt_style.add_argument("--chat", dest="chat", action="store_true", default=None,
@@ -203,9 +195,9 @@ def add_pipeline_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def load_pipeline(args: argparse.Namespace) -> WikiRAG:
-    model_path = resolve_model_path(args.model)
+    model_path = args.model
     device = pick_device()
-    model = load_eval_model(model_path, device, max_seq_len=args.token_budget)
+    model = load_eval_model(model_path, device, max_seq_len=args.token_budget, hf_dtype=HF_DTYPES[args.dtype])
     tokenizer = load_eval_tokenizer(model_path, args.tokenizer or default_tokenizer_dir(model_path))
     chat = args.chat if args.chat is not None else any(marker in model_path.lower() for marker in CHAT_MODEL_MARKERS)
     pipeline = WikiRAG(model, tokenizer, device, WikiSource(args.cache_dir, offline=args.offline), chat,

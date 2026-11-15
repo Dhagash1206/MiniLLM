@@ -21,15 +21,15 @@ data:
 
 train:
   total_tokens: 100000000     # ~3 h at ~9k tok/s (bf16, M5)
-  micro_batch_size: 16
-  tokens_per_step: 65536        # 16 x 512 x 8 accumulation steps
+  micro_batch_size: 8           # 16 swapped heavily on a 16 GB Mac
+  tokens_per_step: 65536        # 8 x 512 x 16 accumulation steps
   max_lr: 1.0e-3
   min_lr_ratio: 0.1
   warmup_steps: 100
   weight_decay: 0.1
   grad_clip: 1.0
   eval_interval: 250
-  eval_batches: 20
+  eval_batches: 40              # x micro_batch_size 8 = same 320 validation windows
   log_interval: 10
   sample_interval: 500
   checkpoint_interval: 250
