@@ -79,12 +79,15 @@ class HFCausalLMAdapter(torch.nn.Module):
         )
 
 
-def load_eval_model(path: str, device: torch.device, max_seq_len: int = 2048):
-    """MiniLLM checkpoints load natively; `hf:<repo>` loads an HF causal LM behind the same interface."""
+def load_eval_model(path: str, device: torch.device, max_seq_len: int = 2048, hf_dtype: torch.dtype = torch.float32):
+    """MiniLLM checkpoints load natively; `hf:<repo>` loads an HF causal LM behind the same interface.
+
+    hf_dtype applies to `hf:` models only: bfloat16 halves memory, so a 4B model fits in 16 GB.
+    """
     if path.startswith(HF_PREFIX):
         from transformers import AutoModelForCausalLM
 
-        hf_model = AutoModelForCausalLM.from_pretrained(path[len(HF_PREFIX):], dtype=torch.float32).to(device).eval()
+        hf_model = AutoModelForCausalLM.from_pretrained(path[len(HF_PREFIX):], dtype=hf_dtype).to(device).eval()
         context = getattr(hf_model.config, "max_position_embeddings", None) or getattr(hf_model.config, "n_positions")
         # Cap long-context baselines so prompts are truncated the same way as for MiniLLM.
         return HFCausalLMAdapter(hf_model, min(int(context), max_seq_len))

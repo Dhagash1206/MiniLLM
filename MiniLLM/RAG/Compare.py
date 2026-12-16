@@ -106,7 +106,7 @@ def main() -> None:
         print(f"[{number}/{len(questions)}] hit={row['retrieval_hit']!s:5} without={row['correct_without']!s:5} "
               f"with={row['correct_with']!s:5} {item['question']}", flush=True)
 
-    model_description = (f"`{args.model or 'default checkpoint'}`, {'ChatML' if pipeline.chat else 'base'} prompt, "
+    model_description = (f"`{args.model}` ({args.dtype}), {'chat' if pipeline.chat else 'base'} prompt, "
                          f"{pipeline.token_budget}-token budget, top {pipeline.top_k} of {pipeline.pages} pages")
     report = build_report(rows, model_description)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)

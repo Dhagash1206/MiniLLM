@@ -1,5 +1,6 @@
 """RAG tests: fully offline, using saved Wikipedia pages, a fake API and a tiny random model."""
 
+import argparse
 import io
 import time
 import urllib.error
@@ -11,7 +12,16 @@ import torch
 from MiniLLM.Config import ModelConfig
 from MiniLLM.Data.Tokenizer import load_tokenizer
 from MiniLLM.Model import Transformer
-from MiniLLM.RAG.Answer import WikiRAG, build_prompt, fit_prompt, prompt_token_count
+from MiniLLM.Evaluation.Common import HFCausalLMAdapter, load_eval_model
+from MiniLLM.RAG.Answer import (
+    DEFAULT_MODEL,
+    HF_DTYPES,
+    WikiRAG,
+    add_pipeline_arguments,
+    build_prompt,
+    fit_prompt,
+    prompt_token_count,
+)
 from MiniLLM.RAG.BM25 import BM25, tokenize
 from MiniLLM.RAG.Chunker import Passage, chunk_page, split_sections, split_text, token_counter
 from MiniLLM.RAG.Compare import build_report, contains_answer
@@ -192,6 +202,50 @@ def test_answer_end_to_end_with_tiny_model(saved_pages, project_tokenizer):
 
     without = pipeline.answer("What is the capital of Australia?", use_retrieval=False)
     assert without.passages == [] and without.retrieved == []
+
+
+def parse_pipeline_arguments(*argv: str) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    add_pipeline_arguments(parser)
+    return parser.parse_args(list(argv))
+
+
+def test_cli_defaults_to_qwen_in_bfloat16():
+    args = parse_pipeline_arguments()
+    assert args.model == DEFAULT_MODEL == "hf:Qwen/Qwen3-4B-Instruct-2507"
+    assert HF_DTYPES[args.dtype] is torch.bfloat16
+    assert args.chat is None  # decided from the model name: "instruct" -> chat template
+
+    args = parse_pipeline_arguments("--model", "checkpoints/sft/latest", "--dtype", "float32", "--base")
+    assert args.model == "checkpoints/sft/latest" and HF_DTYPES[args.dtype] is torch.float32 and args.chat is False
+    with pytest.raises(SystemExit):
+        parse_pipeline_arguments("--dtype", "int8")
+
+
+class FakeHFModel(torch.nn.Module):
+    def __init__(self, dtype):
+        super().__init__()
+        self.weight = torch.nn.Parameter(torch.zeros(1, dtype=dtype))
+        self.config = type("FakeConfig", (), {"max_position_embeddings": 40960})()
+
+
+def test_load_eval_model_passes_dtype_to_hf_models(monkeypatch):
+    from transformers import AutoModelForCausalLM
+
+    requested = []
+
+    def fake_from_pretrained(repo, dtype):
+        requested.append((repo, dtype))
+        return FakeHFModel(dtype)
+
+    monkeypatch.setattr(AutoModelForCausalLM, "from_pretrained", fake_from_pretrained)
+    model = load_eval_model("hf:some/repo", torch.device("cpu"), max_seq_len=1024, hf_dtype=torch.bfloat16)
+    assert requested == [("some/repo", torch.bfloat16)]
+    assert isinstance(model, HFCausalLMAdapter) and model.hf_model.weight.dtype is torch.bfloat16
+    assert model.config.max_seq_len == 1024  # long-context models are capped at the budget
+
+    load_eval_model("hf:some/repo", torch.device("cpu"))
+    assert requested[-1] == ("some/repo", torch.float32)  # evals keep full precision by default
 
 
 def test_compare_scoring_and_report():
