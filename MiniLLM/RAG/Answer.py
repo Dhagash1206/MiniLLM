@@ -42,8 +42,10 @@ DEFAULT_REPETITION_PENALTY = 1.15
 DEFAULT_MODEL = "hf:Qwen/Qwen3-4B-Instruct-2507"
 HF_DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 CHAT_MODEL_MARKERS = ("sft", "dpo", "instruct", "chat")
-INSTRUCTION = ("Answer the question using the Wikipedia passages. Reply in one or two sentences. "
-               "If the passages do not contain the answer, say you don't know.")
+INSTRUCTION = (
+    "Answer the question using the Wikipedia passages. Reply in one or two sentences. "
+    "If the passages do not contain the answer, say you don't know."
+)
 # Base models keep going after the answer (often with a new "Question:"); the answer is one line.
 BASE_STOP_STRINGS = ["\n"]
 # At most this many passages per article, so one long off-topic article cannot fill every slot.
@@ -57,14 +59,16 @@ LEAD_SECTION_BOOST = 1.5
 class RAGAnswer:
     question: str
     answer: str
-    passages: list[Passage]               # passages that fit into the prompt
+    passages: list[Passage]  # passages that fit into the prompt
     prompt_tokens: int
     retrieved: list[Passage] = field(default_factory=list)  # BM25 top-k before the budget cut
 
 
 def format_passages(passages: list[Passage]) -> str:
-    return "\n".join(f"[{number}] {passage.label}: {' '.join(passage.text.split())}"
-                     for number, passage in enumerate(passages, start=1))
+    return "\n".join(
+        f"[{number}] {passage.label}: {' '.join(passage.text.split())}"
+        for number, passage in enumerate(passages, start=1)
+    )
 
 
 def build_prompt(question: str, passages: list[Passage], chat: bool) -> str:
@@ -82,8 +86,9 @@ def prompt_token_count(tokenizer, prompt: str, chat: bool) -> int:
     return len(tokenizer.encode(format_prompt(tokenizer, prompt, chat), add_special_tokens=False))
 
 
-def fit_prompt(question: str, passages: list[Passage], tokenizer, prompt_budget: int,
-               chat: bool) -> tuple[str, list[Passage], int]:
+def fit_prompt(
+    question: str, passages: list[Passage], tokenizer, prompt_budget: int, chat: bool
+) -> tuple[str, list[Passage], int]:
     """Largest prompt within prompt_budget tokens: drop the lowest-ranked passages first, then trim the best one.
 
     Returns (prompt, passages used, prompt tokens). Without room for any passage it falls back to no retrieval.
@@ -113,11 +118,21 @@ def fit_prompt(question: str, passages: list[Passage], tokenizer, prompt_budget:
 
 
 class WikiRAG:
-    def __init__(self, model, tokenizer, device: torch.device, wiki: WikiSource, chat: bool,
-                 top_k: int = DEFAULT_TOP_K, pages: int = DEFAULT_PAGES, token_budget: int = DEFAULT_TOKEN_BUDGET,
-                 max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS, passage_tokens: int = DEFAULT_PASSAGE_TOKENS,
-                 overlap_tokens: int = DEFAULT_OVERLAP_TOKENS,
-                 repetition_penalty: float = DEFAULT_REPETITION_PENALTY):
+    def __init__(
+        self,
+        model,
+        tokenizer,
+        device: torch.device,
+        wiki: WikiSource,
+        chat: bool,
+        top_k: int = DEFAULT_TOP_K,
+        pages: int = DEFAULT_PAGES,
+        token_budget: int = DEFAULT_TOKEN_BUDGET,
+        max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS,
+        passage_tokens: int = DEFAULT_PASSAGE_TOKENS,
+        overlap_tokens: int = DEFAULT_OVERLAP_TOKENS,
+        repetition_penalty: float = DEFAULT_REPETITION_PENALTY,
+    ):
         self.model, self.tokenizer, self.device, self.wiki, self.chat = model, tokenizer, device, wiki, chat
         self.top_k, self.pages = top_k, pages
         context = model.config.max_seq_len
@@ -132,17 +147,22 @@ class WikiRAG:
 
     def passages_for(self, page: WikiPage) -> list[Passage]:
         if page.url not in self._passages_by_url:
-            self._passages_by_url[page.url] = chunk_page(page, self.count_tokens, self.passage_tokens,
-                                                         self.overlap_tokens)
+            self._passages_by_url[page.url] = chunk_page(
+                page, self.count_tokens, self.passage_tokens, self.overlap_tokens
+            )
         return self._passages_by_url[page.url]
 
     def retrieve(self, question: str) -> list[Passage]:
-        passages = [passage for page in self.wiki.pages_for_question(question, self.pages)
-                    for passage in self.passages_for(page)]
+        passages = [
+            passage
+            for page in self.wiki.pages_for_question(question, self.pages)
+            for passage in self.passages_for(page)
+        ]
         # Title and section words count too: "Canberra" should match the lead of the Canberra article.
         scores = BM25([f"{passage.label} {passage.text}" for passage in passages]).scores(question)
-        boosted = [score * (LEAD_SECTION_BOOST if passage.section == "" else 1.0)
-                   for score, passage in zip(scores, passages)]
+        boosted = [
+            score * (LEAD_SECTION_BOOST if passage.section == "" else 1.0) for score, passage in zip(scores, passages)
+        ]
         ranked = sorted((index for index, score in enumerate(boosted) if score > 0), key=lambda index: -boosted[index])
         selected: list[Passage] = []
         per_page: dict[str, int] = {}
@@ -158,10 +178,17 @@ class WikiRAG:
     def answer(self, question: str, use_retrieval: bool = True) -> RAGAnswer:
         retrieved = self.retrieve(question) if use_retrieval else []
         prompt, used, prompt_tokens = fit_prompt(question, retrieved, self.tokenizer, self.prompt_budget, self.chat)
-        text = generate_text(self.model, self.tokenizer, prompt, self.device, self.chat,
-                             max_new_tokens=self.max_new_tokens, temperature=0.0,
-                             repetition_penalty=self.repetition_penalty,
-                             stop_strings=None if self.chat else BASE_STOP_STRINGS)
+        text = generate_text(
+            self.model,
+            self.tokenizer,
+            prompt,
+            self.device,
+            self.chat,
+            max_new_tokens=self.max_new_tokens,
+            temperature=0.0,
+            repetition_penalty=self.repetition_penalty,
+            stop_strings=None if self.chat else BASE_STOP_STRINGS,
+        )
         return RAGAnswer(question, text.strip(), used, prompt_tokens, retrieved)
 
 
@@ -174,19 +201,35 @@ def default_tokenizer_dir(model_path: str) -> str | None:
 
 
 def add_pipeline_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="hf:<repo>, MiniLLM checkpoint dir or "
-                        "hub:<repo>:<path> (default: %(default)s)")
-    parser.add_argument("--dtype", choices=sorted(HF_DTYPES), default="bfloat16",
-                        help="weights dtype for hf: models (default: %(default)s)")
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help="hf:<repo>, MiniLLM checkpoint dir or hub:<repo>:<path> (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--dtype",
+        choices=sorted(HF_DTYPES),
+        default="bfloat16",
+        help="weights dtype for hf: models (default: %(default)s)",
+    )
     parser.add_argument("--tokenizer", default=None, help="default: the tokenizer recorded in the checkpoint")
     prompt_style = parser.add_mutually_exclusive_group()
-    prompt_style.add_argument("--chat", dest="chat", action="store_true", default=None,
-                              help="ChatML prompt (default for sft/dpo/instruct/chat models)")
+    prompt_style.add_argument(
+        "--chat",
+        dest="chat",
+        action="store_true",
+        default=None,
+        help="ChatML prompt (default for sft/dpo/instruct/chat models)",
+    )
     prompt_style.add_argument("--base", dest="chat", action="store_false", help="plain Question/Answer prompt")
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K, help="passages put into the prompt")
     parser.add_argument("--pages", type=int, default=DEFAULT_PAGES, help="Wikipedia articles fetched per question")
-    parser.add_argument("--token-budget", type=int, default=DEFAULT_TOKEN_BUDGET,
-                        help="prompt + answer tokens (capped at the model's context)")
+    parser.add_argument(
+        "--token-budget",
+        type=int,
+        default=DEFAULT_TOKEN_BUDGET,
+        help="prompt + answer tokens (capped at the model's context)",
+    )
     parser.add_argument("--max-new-tokens", type=int, default=DEFAULT_MAX_NEW_TOKENS)
     parser.add_argument("--passage-tokens", type=int, default=DEFAULT_PASSAGE_TOKENS)
     parser.add_argument("--overlap-tokens", type=int, default=DEFAULT_OVERLAP_TOKENS)
@@ -200,13 +243,24 @@ def load_pipeline(args: argparse.Namespace) -> WikiRAG:
     model = load_eval_model(model_path, device, max_seq_len=args.token_budget, hf_dtype=HF_DTYPES[args.dtype])
     tokenizer = load_eval_tokenizer(model_path, args.tokenizer or default_tokenizer_dir(model_path))
     chat = args.chat if args.chat is not None else any(marker in model_path.lower() for marker in CHAT_MODEL_MARKERS)
-    pipeline = WikiRAG(model, tokenizer, device, WikiSource(args.cache_dir, offline=args.offline), chat,
-                       top_k=args.top_k, pages=args.pages, token_budget=args.token_budget,
-                       max_new_tokens=args.max_new_tokens, passage_tokens=args.passage_tokens,
-                       overlap_tokens=args.overlap_tokens)
-    print(f"model {model_path} on {device} | {'ChatML' if chat else 'base'} prompt | budget "
-          f"{pipeline.token_budget} tokens = {pipeline.prompt_budget} prompt + {pipeline.max_new_tokens} answer",
-          file=sys.stderr)
+    pipeline = WikiRAG(
+        model,
+        tokenizer,
+        device,
+        WikiSource(args.cache_dir, offline=args.offline),
+        chat,
+        top_k=args.top_k,
+        pages=args.pages,
+        token_budget=args.token_budget,
+        max_new_tokens=args.max_new_tokens,
+        passage_tokens=args.passage_tokens,
+        overlap_tokens=args.overlap_tokens,
+    )
+    print(
+        f"model {model_path} on {device} | {'ChatML' if chat else 'base'} prompt | budget "
+        f"{pipeline.token_budget} tokens = {pipeline.prompt_budget} prompt + {pipeline.max_new_tokens} answer",
+        file=sys.stderr,
+    )
     return pipeline
 
 
@@ -214,8 +268,10 @@ def print_passages(result: RAGAnswer, show_text: bool) -> None:
     if not result.retrieved:
         print("No Wikipedia passages found; answered without retrieval.")
         return
-    print(f"\nPassages in prompt ({len(result.passages)} of {len(result.retrieved)} retrieved, "
-          f"{result.prompt_tokens} prompt tokens):")
+    print(
+        f"\nPassages in prompt ({len(result.passages)} of {len(result.retrieved)} retrieved, "
+        f"{result.prompt_tokens} prompt tokens):"
+    )
     for number, passage in enumerate(result.passages, start=1):
         print(f"  [{number}] {passage.label}  {passage.url}")
         if show_text:

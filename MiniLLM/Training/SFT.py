@@ -70,8 +70,9 @@ def checkpoint_payload(model, section) -> tuple[dict, dict]:
 
 def restore_training_state(resume_dir, model, optimizer, scaler, section, device) -> dict:
     if section.lora_enabled:
-        model.load_state_dict(torch.load(resume_dir / "lora_adapter.pt", map_location=device, weights_only=True),
-                              strict=False)
+        model.load_state_dict(
+            torch.load(resume_dir / "lora_adapter.pt", map_location=device, weights_only=True), strict=False
+        )
     else:
         model.load_state_dict(torch.load(resume_dir / "model.pt", map_location=device, weights_only=True))
     training_state = torch.load(resume_dir / "training_state.pt", map_location=device, weights_only=True)
@@ -92,8 +93,13 @@ def chat_preview(model, tokenizer, device, autocast_ctx, questions=PREVIEW_QUEST
         )
         input_ids = torch.tensor([tokenizer.encode(prompt, add_special_tokens=False)], device=device)
         with autocast_ctx():
-            generated = model.generate(input_ids, max_new_tokens=128, temperature=0.7, top_p=0.9,
-                                       eos_token_ids=[im_end_id, tokenizer.eos_token_id])
+            generated = model.generate(
+                input_ids,
+                max_new_tokens=128,
+                temperature=0.7,
+                top_p=0.9,
+                eos_token_ids=[im_end_id, tokenizer.eos_token_id],
+            )
         answer = tokenizer.decode(generated[0, input_ids.shape[1] :].tolist(), skip_special_tokens=True)
         outputs.append(f"Q: {question}\nA: {answer}")
     model.train()
@@ -132,8 +138,10 @@ def main() -> None:
     val_examples, train_examples = examples[:val_count], examples[val_count:]
     train_lengths = [len(input_ids) for input_ids, _ in train_examples]
 
-    batches_per_epoch = len(length_grouped_batches(
-        train_lengths, section.micro_batch_size, 0, dist_info.world_size)) // dist_info.world_size
+    batches_per_epoch = (
+        len(length_grouped_batches(train_lengths, section.micro_batch_size, 0, dist_info.world_size))
+        // dist_info.world_size
+    )
     steps_per_epoch = batches_per_epoch // section.grad_accum_steps
     total_steps = steps_per_epoch * section.epochs
 
@@ -141,9 +149,15 @@ def main() -> None:
     optimizer = configure_optimizer(model, section.weight_decay, section.max_lr, (0.9, 0.95), dist_info.device.type)
     scaler = torch.amp.GradScaler("cuda", enabled=use_cuda)
 
-    checkpoints = CheckpointManager(section.output_dir, config.hub.checkpoint_repo, config.hub.push_checkpoints,
-                                    config.hub.private, config.hub.squash_history, path_in_repo="sft",
-                                    keep_last=config.train.keep_checkpoints)
+    checkpoints = CheckpointManager(
+        section.output_dir,
+        config.hub.checkpoint_repo,
+        config.hub.push_checkpoints,
+        config.hub.private,
+        config.hub.squash_history,
+        path_in_repo="sft",
+        keep_last=config.train.keep_checkpoints,
+    )
     start_step, wandb_run_id = 0, None
     if dist_info.is_main:
         checkpoints.find_resume_dir()
@@ -162,10 +176,17 @@ def main() -> None:
 
     logger = None
     if dist_info.is_main:
-        logger = WandbLogger(config.wandb.enabled, config.wandb.project,
-                             (config.wandb.run_name or "run") + "-sft", config.to_dict(), wandb_run_id)
-        print(f"SFT: {len(train_examples):,} train / {len(val_examples):,} val examples, "
-              f"{total_steps:,} steps", flush=True)
+        logger = WandbLogger(
+            config.wandb.enabled,
+            config.wandb.project,
+            (config.wandb.run_name or "run") + "-sft",
+            config.to_dict(),
+            wandb_run_id,
+        )
+        print(
+            f"SFT: {len(train_examples):,} train / {len(val_examples):,} val examples, {total_steps:,} steps",
+            flush=True,
+        )
 
     @torch.no_grad()
     def evaluate() -> float:
@@ -180,7 +201,8 @@ def main() -> None:
                 logits, _ = raw_model(inputs)
             # Token-weighted so the metric is independent of batch composition.
             loss_sum += torch.nn.functional.cross_entropy(
-                logits.float().flatten(0, 1), labels.flatten(), ignore_index=-100, reduction="sum")
+                logits.float().flatten(0, 1), labels.flatten(), ignore_index=-100, reduction="sum"
+            )
             token_count += (labels != -100).sum()
         if dist.is_initialized():
             dist.all_reduce(loss_sum)
@@ -197,13 +219,23 @@ def main() -> None:
             pass  # the interval save already covered the final step
         elif not health.safe_to_save(next_step):
             if dist_info.is_main:
-                print(f"[ckpt] SFT loss unhealthy recently; NOT saving step {next_step} (keeping older checkpoints)",
-                      flush=True)
+                print(
+                    f"[ckpt] SFT loss unhealthy recently; NOT saving step {next_step} (keeping older checkpoints)",
+                    flush=True,
+                )
         elif dist_info.is_main:
             model_state, extra_files = checkpoint_payload(raw_model, section)
             state = {"step": next_step, "total_steps": total_steps, "wandb_run_id": logger.run_id if logger else None}
-            if checkpoints.save(raw_model, optimizer, scaler if use_cuda else None, state, config, force=force,
-                                extra_files=extra_files, model_state=model_state):
+            if checkpoints.save(
+                raw_model,
+                optimizer,
+                scaler if use_cuda else None,
+                state,
+                config,
+                force=force,
+                extra_files=extra_files,
+                model_state=model_state,
+            ):
                 saved_steps.add(next_step)
                 print(f"Saved SFT checkpoint at step {next_step}", flush=True)
         if dist.is_initialized():
@@ -221,7 +253,8 @@ def main() -> None:
             if epoch not in batches_by_epoch:
                 batches_by_epoch.clear()
                 batches_by_epoch[epoch] = length_grouped_batches(
-                    train_lengths, section.micro_batch_size, config.data.seed + epoch, dist_info.world_size)
+                    train_lengths, section.micro_batch_size, config.data.seed + epoch, dist_info.world_size
+                )
             epoch_batches = batches_by_epoch[epoch]
             learning_rate = cosine_lr(step, section.max_lr, min_lr, section.warmup_steps, total_steps)
             for group in optimizer.param_groups:
@@ -235,8 +268,11 @@ def main() -> None:
                 inputs, labels = inputs.to(dist_info.device), labels.to(dist_info.device)
                 tokens_in_window += int((labels != -100).sum())
                 is_last = micro_step == section.grad_accum_steps - 1
-                sync_ctx = (model.no_sync() if isinstance(model, DistributedDataParallel) and not is_last
-                            else contextlib.nullcontext())
+                sync_ctx = (
+                    model.no_sync()
+                    if isinstance(model, DistributedDataParallel) and not is_last
+                    else contextlib.nullcontext()
+                )
                 with sync_ctx, autocast_ctx():
                     _, loss = model(inputs, labels)
                     loss = loss / section.grad_accum_steps
@@ -245,7 +281,8 @@ def main() -> None:
 
             scaler.unscale_(optimizer)
             grad_norm = torch.nn.utils.clip_grad_norm_(
-                [param for param in raw_model.parameters() if param.requires_grad], section.grad_clip)
+                [param for param in raw_model.parameters() if param.requires_grad], section.grad_clip
+            )
             scaler.step(optimizer)
             scaler.update()
             optimizer.zero_grad(set_to_none=True)
@@ -253,17 +290,27 @@ def main() -> None:
             all_reduce_mean(loss_accum)
             step_loss = loss_accum.item()
             if not health.update(completed_steps, step_loss) and dist_info.is_main:
-                print(f"[health] sft step {completed_steps} loss {step_loss:.4f} vs average "
-                      f"{health.loss_ema or 0:.4f}; checkpoint saving paused", flush=True)
+                print(
+                    f"[health] sft step {completed_steps} loss {step_loss:.4f} vs average "
+                    f"{health.loss_ema or 0:.4f}; checkpoint saving paused",
+                    flush=True,
+                )
 
             if completed_steps % section.log_interval == 0:
                 if dist_info.is_main:
                     elapsed = time.time() - window_start
-                    metrics = {"sft/loss": step_loss, "sft/lr": learning_rate,
-                               "sft/grad_norm": grad_norm.item(), "sft/epoch": epoch + step_in_epoch / steps_per_epoch,
-                               "sft/target_tokens_per_sec": tokens_in_window * dist_info.world_size / elapsed}
-                    print(f"sft step {completed_steps}/{total_steps} loss {metrics['sft/loss']:.4f} "
-                          f"lr {learning_rate:.2e}", flush=True)
+                    metrics = {
+                        "sft/loss": step_loss,
+                        "sft/lr": learning_rate,
+                        "sft/grad_norm": grad_norm.item(),
+                        "sft/epoch": epoch + step_in_epoch / steps_per_epoch,
+                        "sft/target_tokens_per_sec": tokens_in_window * dist_info.world_size / elapsed,
+                    }
+                    print(
+                        f"sft step {completed_steps}/{total_steps} loss {metrics['sft/loss']:.4f} "
+                        f"lr {learning_rate:.2e}",
+                        flush=True,
+                    )
                     logger.log(metrics, completed_steps)
                 window_start, tokens_in_window = time.time(), 0
 
@@ -271,8 +318,7 @@ def main() -> None:
                 val_loss = evaluate()
                 if dist_info.is_main:
                     print(f"sft eval loss {val_loss:.4f} ppl {math.exp(min(val_loss, 20)):.2f}", flush=True)
-                    logger.log({"sft/val_loss": val_loss, "sft/val_ppl": math.exp(min(val_loss, 20))},
-                               completed_steps)
+                    logger.log({"sft/val_loss": val_loss, "sft/val_ppl": math.exp(min(val_loss, 20))}, completed_steps)
                     print(chat_preview(raw_model, tokenizer, dist_info.device, autocast_ctx), flush=True)
 
             if completed_steps % section.checkpoint_interval == 0:

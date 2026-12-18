@@ -83,18 +83,21 @@ def example_inputs(config, batch_size: int, query_length: int, past_length: int)
     input_ids = torch.randint(0, config.vocab_size, (batch_size, query_length))
     attention_mask = torch.ones(batch_size, past_length + query_length, dtype=torch.long)
     position_ids = torch.arange(past_length, past_length + query_length).expand(batch_size, -1)
-    past = [torch.randn(batch_size, config.n_kv_heads, past_length, config.head_dim)
-            for _ in range(2 * config.n_layers)]
+    past = [
+        torch.randn(batch_size, config.n_kv_heads, past_length, config.head_dim) for _ in range(2 * config.n_layers)
+    ]
     return (input_ids, attention_mask, position_ids, *past)
 
 
 def export_onnx(model: Transformer, onnx_path: Path) -> None:
     decoder = OnnxDecoder(model).eval()
     input_names, output_names = io_names(model.config.n_layers)
-    dynamic_axes = {"input_ids": {0: "batch", 1: "sequence"},
-                    "attention_mask": {0: "batch", 1: "total_sequence"},
-                    "position_ids": {0: "batch", 1: "sequence"},
-                    "logits": {0: "batch", 1: "sequence"}}
+    dynamic_axes = {
+        "input_ids": {0: "batch", 1: "sequence"},
+        "attention_mask": {0: "batch", 1: "total_sequence"},
+        "position_ids": {0: "batch", 1: "sequence"},
+        "logits": {0: "batch", 1: "sequence"},
+    }
     for name in input_names[3:]:
         dynamic_axes[name] = {0: "batch", 2: "past_sequence"}
     for name in output_names[1:]:
@@ -103,17 +106,23 @@ def export_onnx(model: Transformer, onnx_path: Path) -> None:
     # Sizes > 1 in the example avoid the exporter specialising batch/sequence/past to constants.
     with torch.no_grad():
         torch.onnx.export(
-            decoder, example_inputs(model.config, 2, 3, 4), str(onnx_path),
-            input_names=input_names, output_names=output_names, dynamic_axes=dynamic_axes,
-            opset_version=18, dynamo=False,
+            decoder,
+            example_inputs(model.config, 2, 3, 4),
+            str(onnx_path),
+            input_names=input_names,
+            output_names=output_names,
+            dynamic_axes=dynamic_axes,
+            opset_version=18,
+            dynamo=False,
         )
 
 
 def quantize_int8(fp32_path: Path, int8_path: Path) -> None:
     from onnxruntime.quantization import QuantType, quantize_dynamic
 
-    quantize_dynamic(str(fp32_path), str(int8_path), weight_type=QuantType.QInt8,
-                     op_types_to_quantize=["MatMul", "Gather"])
+    quantize_dynamic(
+        str(fp32_path), str(int8_path), weight_type=QuantType.QInt8, op_types_to_quantize=["MatMul", "Gather"]
+    )
 
 
 @torch.no_grad()
@@ -126,13 +135,33 @@ def verify(model: Transformer, onnx_path: Path, tolerance: float) -> float:
     tokens = torch.randint(0, config.vocab_size, (1, 9))
     reference, _ = model(tokens)
 
-    empty_past = [np.zeros((1, config.n_kv_heads, 0, config.head_dim), dtype=np.float32)
-                  for _ in range(2 * config.n_layers)]
+    empty_past = [
+        np.zeros((1, config.n_kv_heads, 0, config.head_dim), dtype=np.float32) for _ in range(2 * config.n_layers)
+    ]
     input_names, _ = io_names(config.n_layers)
-    prefill = session.run(None, dict(zip(input_names, [
-        tokens[:, :8].numpy(), np.ones((1, 8), dtype=np.int64), np.arange(8)[None].astype(np.int64), *empty_past])))
-    step = session.run(None, dict(zip(input_names, [
-        tokens[:, 8:].numpy(), np.ones((1, 9), dtype=np.int64), np.array([[8]], dtype=np.int64), *prefill[1:]])))
+    prefill = session.run(
+        None,
+        dict(
+            zip(
+                input_names,
+                [
+                    tokens[:, :8].numpy(),
+                    np.ones((1, 8), dtype=np.int64),
+                    np.arange(8)[None].astype(np.int64),
+                    *empty_past,
+                ],
+            )
+        ),
+    )
+    step = session.run(
+        None,
+        dict(
+            zip(
+                input_names,
+                [tokens[:, 8:].numpy(), np.ones((1, 9), dtype=np.int64), np.array([[8]], dtype=np.int64), *prefill[1:]],
+            )
+        ),
+    )
     onnx_logits = np.concatenate([prefill[0], step[0]], axis=1)
     max_diff = float(np.abs(onnx_logits - reference.numpy()).max())
     if max_diff > tolerance:

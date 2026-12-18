@@ -21,9 +21,9 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from MiniLLM.Config import load_config  # noqa: E402
-from MiniLLM.Model import Transformer, configure_optimizer  # noqa: E402
-from MiniLLM.Training.TrainingUtils import setup_distributed  # noqa: E402
+from MiniLLM.Config import load_config
+from MiniLLM.Model import Transformer, configure_optimizer
+from MiniLLM.Training.TrainingUtils import setup_distributed
 
 
 def autocast_context(device: torch.device):
@@ -44,8 +44,9 @@ def synchronize(device: torch.device) -> None:
 def benchmark(config, compile_model: bool, warmup_steps: int, steps: int, device: torch.device) -> dict:
     torch.manual_seed(0)
     model = Transformer(config.model).to(device).train()
-    optimizer = configure_optimizer(model, config.train.weight_decay, config.train.max_lr,
-                                    (config.train.beta1, config.train.beta2), device.type)
+    optimizer = configure_optimizer(
+        model, config.train.weight_decay, config.train.max_lr, (config.train.beta1, config.train.beta2), device.type
+    )
     scaler = torch.amp.GradScaler("cuda", enabled=device.type == "cuda")
     train_model = torch.compile(model) if compile_model else model
     batch_size, seq_len = config.train.micro_batch_size, config.model.max_seq_len
@@ -81,9 +82,6 @@ def benchmark(config, compile_model: bool, warmup_steps: int, steps: int, device
     }
     if device.type == "cuda":
         result["peak_mem_gb"] = round(torch.cuda.max_memory_allocated(device) / 1e9, 2)
-    del train_model, model, optimizer
-    if device.type == "cuda":
-        torch.cuda.empty_cache()
     return result
 
 
@@ -99,21 +97,39 @@ def main() -> None:
     config = load_config(args.config, args.overrides)
     device = setup_distributed().device
     device_name = torch.cuda.get_device_name(device) if device.type == "cuda" else device.type
-    print(f"{args.config} on {device_name}: micro_batch={config.train.micro_batch_size} "
-          f"seq_len={config.model.max_seq_len} torch={torch.__version__}", flush=True)
-    results = [benchmark(config, compile_model, args.warmup_steps, args.steps, device)
-               for compile_model in (False, True)]
+    print(
+        f"{args.config} on {device_name}: micro_batch={config.train.micro_batch_size} "
+        f"seq_len={config.model.max_seq_len} torch={torch.__version__}",
+        flush=True,
+    )
+    results = []
+    for compile_model in (False, True):
+        results.append(benchmark(config, compile_model, args.warmup_steps, args.steps, device))
+        if device.type == "cuda":
+            torch.cuda.empty_cache()  # benchmark() has returned, so its model and optimizer are freed
 
     eager, compiled = results
     speedup = compiled["tokens_per_sec"] / eager["tokens_per_sec"]
     print("| compile | tokens/s | step ms | warm-up s | peak GB |\n|---|---|---|---|---|")
     for result in results:
-        print(f"| {result['compile']} | {result['tokens_per_sec']:,} | {result['step_ms']} | "
-              f"{result['warmup_seconds']} | {result.get('peak_mem_gb', '-')} |")
+        print(
+            f"| {result['compile']} | {result['tokens_per_sec']:,} | {result['step_ms']} | "
+            f"{result['warmup_seconds']} | {result.get('peak_mem_gb', '-')} |"
+        )
     print(f"speedup with compile: {speedup:.2f}x", flush=True)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.out).write_text(json.dumps({"config": args.config, "device": device_name, "torch": torch.__version__,
-                                          "results": results, "speedup": round(speedup, 3)}, indent=2))
+    Path(args.out).write_text(
+        json.dumps(
+            {
+                "config": args.config,
+                "device": device_name,
+                "torch": torch.__version__,
+                "results": results,
+                "speedup": round(speedup, 3),
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

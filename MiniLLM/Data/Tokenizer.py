@@ -73,7 +73,8 @@ def train_tokenizer(text_iterator, vocab_size: int = 32768, total_docs: int | No
 
     vocab = tokenizer.get_vocab()
     missing = [
-        indent for indent in indent_tokens
+        indent
+        for indent in indent_tokens
         if "".join(piece for piece, _ in byte_level.pre_tokenize_str(indent)) not in vocab
     ]
     if missing:
@@ -157,8 +158,11 @@ def main() -> None:
     parser.add_argument("--docs-per-source", type=int, default=150_000, help="Docs for the largest source")
     parser.add_argument("--seed", type=int, default=1234)
     parser.add_argument("--push-to-hub", default=None, help="Optional HF repo id to upload the tokenizer to")
-    parser.add_argument("--reuse-from-hub", default=None,
-                        help="HF dataset repo; if it already has tokenizer/, download that instead of training")
+    parser.add_argument(
+        "--reuse-from-hub",
+        default=None,
+        help="HF dataset repo; if it already has tokenizer/, download that instead of training",
+    )
     parser.add_argument("--sources", nargs="+", default=None, help="Train on these sources only (default: all)")
     args = parser.parse_args()
 

@@ -105,8 +105,11 @@ def step_number(name: str) -> int:
 
 
 def newest_step_dir(directory: Path) -> Path | None:
-    candidates = [path for path in directory.glob(f"{STEP_PREFIX}*")
-                  if path.is_dir() and not path.name.endswith(".tmp") and (path / "model.pt").exists()]
+    candidates = [
+        path
+        for path in directory.glob(f"{STEP_PREFIX}*")
+        if path.is_dir() and not path.name.endswith(".tmp") and (path / "model.pt").exists()
+    ]
     return max(candidates, key=lambda path: step_number(path.name), default=None)
 
 
@@ -138,8 +141,9 @@ class LossHealthGuard:
         healthy = self.loss_ema is None or loss <= self.loss_ema + self.spike_threshold
         if not healthy:
             self.unhealthy_until_step = step + self.cooldown_steps
-        self.loss_ema = loss if self.loss_ema is None else (
-            self.ema_decay * self.loss_ema + (1 - self.ema_decay) * loss)
+        self.loss_ema = (
+            loss if self.loss_ema is None else (self.ema_decay * self.loss_ema + (1 - self.ema_decay) * loss)
+        )
         return healthy
 
     def safe_to_save(self, step: int) -> bool:
@@ -150,8 +154,17 @@ class CheckpointManager:
     """Saves `<dir>/step-XXXXX/` atomically, keeps the newest `keep_last`, writes fp16 milestones,
     and mirrors everything to a HF model repo in a background thread."""
 
-    def __init__(self, local_dir: str | Path, hub_repo: str | None, push: bool, private: bool, squash: bool,
-                 path_in_repo: str, keep_last: int = 2, milestone_interval: int | None = None):
+    def __init__(
+        self,
+        local_dir: str | Path,
+        hub_repo: str | None,
+        push: bool,
+        private: bool,
+        squash: bool,
+        path_in_repo: str,
+        keep_last: int = 2,
+        milestone_interval: int | None = None,
+    ):
         self.local_dir = Path(local_dir)
         self.hub_repo = hub_repo if push else None
         self.private = private
@@ -162,8 +175,17 @@ class CheckpointManager:
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.pending_upload: Future | None = None
 
-    def save(self, model, optimizer, scaler, state: dict, config: RunConfig, force: bool = False,
-             extra_files: dict[str, object] | None = None, model_state: dict | None = None) -> bool:
+    def save(
+        self,
+        model,
+        optimizer,
+        scaler,
+        state: dict,
+        config: RunConfig,
+        force: bool = False,
+        extra_files: dict[str, object] | None = None,
+        model_state: dict | None = None,
+    ) -> bool:
         """Returns False when skipped because the previous upload is still running."""
         self.local_dir.mkdir(parents=True, exist_ok=True)
         if self.pending_upload is not None and not self.pending_upload.done() and not force:
@@ -203,17 +225,23 @@ class CheckpointManager:
         # Weights only, in fp16: half the size, enough to evaluate or fine-tune from (not to resume exactly).
         milestone_dir = self.local_dir / "milestones" / f"{name}-fp16"
         milestone_dir.mkdir(parents=True, exist_ok=True)
-        half_state = {key: tensor.half() if tensor.is_floating_point() else tensor
-                      for key, tensor in model_state.items()}
+        half_state = {
+            key: tensor.half() if tensor.is_floating_point() else tensor for key, tensor in model_state.items()
+        }
         torch.save(half_state, milestone_dir / "model.pt")
         (milestone_dir / "state.json").write_text(json.dumps(state, indent=2))
         (milestone_dir / "config.json").write_text(json.dumps(config.to_dict(), indent=2))
         return milestone_dir
 
     def _prune_local(self) -> None:
-        local_steps = sorted((path for path in self.local_dir.glob(f"{STEP_PREFIX}*")
-                              if path.is_dir() and not path.name.endswith(".tmp")),
-                             key=lambda path: step_number(path.name))
+        local_steps = sorted(
+            (
+                path
+                for path in self.local_dir.glob(f"{STEP_PREFIX}*")
+                if path.is_dir() and not path.name.endswith(".tmp")
+            ),
+            key=lambda path: step_number(path.name),
+        )
         for old_dir in local_steps[: -self.keep_last]:
             shutil.rmtree(old_dir, ignore_errors=True)
 
@@ -265,8 +293,9 @@ class CheckpointManager:
             return None
         if not folders:
             return None
-        download_root = snapshot_download(repo_id=self.hub_repo, allow_patterns=[f"{folders[-1]}/*"],
-                                          local_dir=str(self.local_dir / "hub_download"))
+        download_root = snapshot_download(
+            repo_id=self.hub_repo, allow_patterns=[f"{folders[-1]}/*"], local_dir=str(self.local_dir / "hub_download")
+        )
         candidate = Path(download_root) / folders[-1]
         return candidate if (candidate / "state.json").exists() else None
 

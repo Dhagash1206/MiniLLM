@@ -22,7 +22,9 @@ def main() -> None:
     parser.add_argument("--repo", help="Checkpoint repo on the Hub")
     parser.add_argument("--phase", default="pretrain", choices=["pretrain", "sft", "dpo"])
     parser.add_argument("--to", required=True, help="Folder to keep as the newest, e.g. step-03500")
-    parser.add_argument("--local-dir", default=None, help="Also prune a local checkpoint dir, e.g. checkpoints/pretrain")
+    parser.add_argument(
+        "--local-dir", default=None, help="Also prune a local checkpoint dir, e.g. checkpoints/pretrain"
+    )
     parser.add_argument("--yes", action="store_true", help="Delete for real; without it only prints the plan")
     args = parser.parse_args()
 
@@ -39,8 +41,11 @@ def main() -> None:
         hub_victims = [folder for folder in folders if step_number(folder) > target_step]
     local_victims: list[Path] = []
     if args.local_dir:
-        local_victims = [path for path in Path(args.local_dir).glob(f"{STEP_PREFIX}*")
-                         if path.is_dir() and step_number(path.name) > target_step]
+        local_victims = [
+            path
+            for path in Path(args.local_dir).glob(f"{STEP_PREFIX}*")
+            if path.is_dir() and step_number(path.name) > target_step
+        ]
 
     if not hub_victims and not local_victims:
         print(f"Nothing newer than {args.to}; the next run already resumes from it.")

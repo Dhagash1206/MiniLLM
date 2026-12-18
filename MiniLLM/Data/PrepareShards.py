@@ -22,7 +22,13 @@ import numpy as np
 from tokenizers import Tokenizer
 
 from MiniLLM.Data.DocumentFilters import Deduplicator
-from MiniLLM.Data.PretrainSources import DEFAULT_DOWNLOAD_DIR, PRETRAIN_SOURCES, SOURCES_BY_NAME, FilterStats, iter_documents
+from MiniLLM.Data.PretrainSources import (
+    DEFAULT_DOWNLOAD_DIR,
+    PRETRAIN_SOURCES,
+    SOURCES_BY_NAME,
+    FilterStats,
+    iter_documents,
+)
 from MiniLLM.Data.Tokenizer import EOS_TOKEN
 
 TOKEN_DTYPE = np.uint16  # vocab 32768 < 65536, halves disk vs int32
@@ -80,7 +86,7 @@ def prepare_source(
 
     def write_batch(texts: list[str]) -> None:
         for encoding in tokenizer.encode_batch(texts, add_special_tokens=False):
-            token_ids = np.asarray(encoding.ids + [eos_id], dtype=TOKEN_DTYPE)
+            token_ids = np.asarray([*encoding.ids, eos_id], dtype=TOKEN_DTYPE)
             # The first documents of each source form its held-out validation split.
             writer = val_writer if val_writer.total_tokens < val_tokens else train_writer
             writer.add(token_ids)
@@ -127,13 +133,18 @@ def upload_source(api, repo_id: str, out_dir: Path, source_name: str, meta: dict
     file_names = meta["train_files"] + meta["val_files"] + [f"{source_name}.json"]
     # The .json goes last so a source only counts as done once all of its shards are up.
     api.upload_folder(
-        folder_path=str(out_dir), repo_id=repo_id, repo_type="dataset",
+        folder_path=str(out_dir),
+        repo_id=repo_id,
+        repo_type="dataset",
         allow_patterns=meta["train_files"] + meta["val_files"],
         commit_message=f"Add {source_name} shards",
     )
     api.upload_file(
-        path_or_fileobj=str(out_dir / f"{source_name}.json"), path_in_repo=f"{source_name}.json",
-        repo_id=repo_id, repo_type="dataset", commit_message=f"Mark {source_name} done",
+        path_or_fileobj=str(out_dir / f"{source_name}.json"),
+        path_in_repo=f"{source_name}.json",
+        repo_id=repo_id,
+        repo_type="dataset",
+        commit_message=f"Mark {source_name} done",
     )
     for file_name in file_names[:-1]:
         (out_dir / file_name).unlink(missing_ok=True)
@@ -151,8 +162,11 @@ def main() -> None:
     parser.add_argument("--batch-docs", type=int, default=1000)
     parser.add_argument("--sources", nargs="+", default=[spec.name for spec in PRETRAIN_SOURCES])
     parser.add_argument("--seed", type=int, default=1234)
-    parser.add_argument("--near-dedup", action="store_true",
-                        help="Also drop near-duplicates (MinHash LSH, Jaccard ~0.7); ~1.5 GB RAM per million docs")
+    parser.add_argument(
+        "--near-dedup",
+        action="store_true",
+        help="Also drop near-duplicates (MinHash LSH, Jaccard ~0.7); ~1.5 GB RAM per million docs",
+    )
     parser.add_argument("--push-to-hub", default=None, help="HF dataset repo id for the shards")
     args = parser.parse_args()
 
@@ -172,8 +186,11 @@ def main() -> None:
         hub_files = set(api.list_repo_files(args.push_to_hub, repo_type="dataset"))
         if "tokenizer/tokenizer.json" not in hub_files:
             api.upload_folder(
-                folder_path=str(out_dir / "tokenizer"), path_in_repo="tokenizer", repo_id=args.push_to_hub,
-                repo_type="dataset", commit_message="Add tokenizer",
+                folder_path=str(out_dir / "tokenizer"),
+                path_in_repo="tokenizer",
+                repo_id=args.push_to_hub,
+                repo_type="dataset",
+                commit_message="Add tokenizer",
             )
         done_sources = {name for name in args.sources if f"{name}.json" in hub_files}
         if done_sources:
@@ -192,10 +209,20 @@ def main() -> None:
         val_tokens = int(args.val_tokens_per_domain * spec.mix_fraction / domain_fraction[spec.domain])
         print(f"Preparing {source_name}: {train_tokens:,} train / {val_tokens:,} val tokens", flush=True)
         meta = prepare_source(
-            source_name, tokenizer, out_dir, train_tokens, val_tokens,
-            int(args.shard_tokens), args.batch_docs, args.seed, args.download_dir, args.near_dedup,
+            source_name,
+            tokenizer,
+            out_dir,
+            train_tokens,
+            val_tokens,
+            int(args.shard_tokens),
+            args.batch_docs,
+            args.seed,
+            args.download_dir,
+            args.near_dedup,
         )
-        print(json.dumps(meta["filter_stats"]), f"train={meta['train_tokens']:,} val={meta['val_tokens']:,}", flush=True)
+        print(
+            json.dumps(meta["filter_stats"]), f"train={meta['train_tokens']:,} val={meta['val_tokens']:,}", flush=True
+        )
         if api is not None:
             upload_source(api, args.push_to_hub, out_dir, source_name, meta)
 

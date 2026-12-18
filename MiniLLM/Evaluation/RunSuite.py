@@ -57,18 +57,41 @@ def run_suite(args) -> dict:
         elif task == "mbpp":
             from MiniLLM.Evaluation import MBPP
 
-            scores.update(MBPP.run(args.model, args.tokenizer, args.chat, args.limit,
-                                   str(out_dir / f"{args.name}.mbpp_samples.json"), args.batch_size))
+            scores.update(
+                MBPP.run(
+                    args.model,
+                    args.tokenizer,
+                    args.chat,
+                    args.limit,
+                    str(out_dir / f"{args.name}.mbpp_samples.json"),
+                    args.batch_size,
+                )
+            )
         elif task == "humaneval":
             from MiniLLM.Evaluation import HumanEval
 
-            scores.update(HumanEval.run(args.model, args.tokenizer, args.chat, args.limit,
-                                        str(out_dir / f"{args.name}.humaneval_samples.json"), args.batch_size))
+            scores.update(
+                HumanEval.run(
+                    args.model,
+                    args.tokenizer,
+                    args.chat,
+                    args.limit,
+                    str(out_dir / f"{args.name}.humaneval_samples.json"),
+                    args.batch_size,
+                )
+            )
         timings[task] = round(time.time() - start, 1)
 
     scores.pop("chat_prompt", None)
-    report = {"name": args.name, "model": args.model, "chat": args.chat, "limit": args.limit,
-              "scores": scores, "seconds": timings, "details": details}
+    report = {
+        "name": args.name,
+        "model": args.model,
+        "chat": args.chat,
+        "limit": args.limit,
+        "scores": scores,
+        "seconds": timings,
+        "details": details,
+    }
     output = out_dir / f"{args.name}.json"
     output.write_text(json.dumps(report, indent=2))
     print(f"Saved {output}")

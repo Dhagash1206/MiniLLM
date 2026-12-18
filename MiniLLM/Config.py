@@ -100,10 +100,12 @@ class SFTConfig:
     grad_clip: float = 1.0
     max_seq_len: int = 1024
     # Each entry: Hub dataset, split, and how many examples to keep after the length filter (0 = all).
-    datasets: list[dict] = field(default_factory=lambda: [
-        {"name": "HuggingFaceTB/smol-smoltalk", "split": "train", "samples": 200_000},
-        {"name": "ise-uiuc/Magicoder-OSS-Instruct-75K", "split": "train", "samples": 0},
-    ])
+    datasets: list[dict] = field(
+        default_factory=lambda: [
+            {"name": "HuggingFaceTB/smol-smoltalk", "split": "train", "samples": 200_000},
+            {"name": "ise-uiuc/Magicoder-OSS-Instruct-75K", "split": "train", "samples": 0},
+        ]
+    )
     val_fraction: float = 0.01
     eval_interval: int = 200
     log_interval: int = 10

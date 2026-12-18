@@ -14,7 +14,9 @@ from MiniLLM.Data.DocumentFilters import (
 )
 from MiniLLM.Data.ShardLoader import PretrainSampler, ValidationSet, parse_domain_mix
 
-GOOD_CODE = "import os\n\n\ndef list_files(path):\n    \"\"\"Return file names.\"\"\"\n    return sorted(os.listdir(path))\n" * 3
+GOOD_CODE = (
+    'import os\n\n\ndef list_files(path):\n    """Return file names."""\n    return sorted(os.listdir(path))\n'
+) * 3
 MIT_RECORD = {"max_stars_repo_licenses": ["MIT"]}
 
 
@@ -39,8 +41,11 @@ def test_license_and_code_filters():
 
 
 def test_english_filter_and_dedup():
-    article = " ".join(["Photosynthesis converts light energy into chemical energy in plants."] * 1) + " " + \
-        " ".join(f"Sentence number {index} explains another idea about cells and energy." for index in range(20))
+    article = (
+        " ".join(["Photosynthesis converts light energy into chemical energy in plants."] * 1)
+        + " "
+        + " ".join(f"Sentence number {index} explains another idea about cells and energy." for index in range(20))
+    )
     assert english_quality_ok(article, {"language_score": 0.95, "int_score": 3})
     assert not english_quality_ok(article, {"language_score": 0.5})
     assert not english_quality_ok("too short")
@@ -62,9 +67,11 @@ def test_tokenizer_isolates_indentation_and_roundtrips(tokenizer_dir):
 
 def test_chat_mask_covers_only_assistant(tokenizer_dir):
     tokenizer = Tokenizer.from_file(str(tokenizer_dir / "tokenizer.json"))
-    conversation = [{"role": "user", "content": "add two numbers"},
-                    {"role": "assistant", "content": "def add(a, b):\n    return a + b"}]
-    (input_ids, labels), = encode_conversations(tokenizer, [conversation])
+    conversation = [
+        {"role": "user", "content": "add two numbers"},
+        {"role": "assistant", "content": "def add(a, b):\n    return a + b"},
+    ]
+    ((input_ids, labels),) = encode_conversations(tokenizer, [conversation])
     trained_text = tokenizer.decode([int(t) for t in labels if t != IGNORE_INDEX], skip_special_tokens=False)
     assert trained_text == "def add(a, b):\n    return a + b<|im_end|>"
 
@@ -93,10 +100,17 @@ def write_fake_shards(tokens_dir, seq_len):
         val = rng.integers(0, 500, seq_len * 6 + 1, dtype=np.uint16)
         train.tofile(tokens_dir / f"{source}_train_0000.bin")
         val.tofile(tokens_dir / f"{source}_val_0000.bin")
-        (tokens_dir / f"{source}.json").write_text(json.dumps({
-            "source": source, "domain": domain, "train_files": [f"{source}_train_0000.bin"],
-            "val_files": [f"{source}_val_0000.bin"], "train_tokens": train_tokens,
-        }))
+        (tokens_dir / f"{source}.json").write_text(
+            json.dumps(
+                {
+                    "source": source,
+                    "domain": domain,
+                    "train_files": [f"{source}_train_0000.bin"],
+                    "val_files": [f"{source}_val_0000.bin"],
+                    "train_tokens": train_tokens,
+                }
+            )
+        )
 
 
 def test_sampler_deterministic_and_mixed(tmp_path):
@@ -157,6 +171,7 @@ def test_near_dedup_catches_edits_but_not_distinct_docs():
     assert not near.is_duplicate(original)
     assert near.is_duplicate(lightly_edited)
     assert not near.is_duplicate(different)
+
 
 def test_mbpp_harness_accepts_reference_and_rejects_wrong():
     from MiniLLM.Evaluation.MBPP import extract_code, passes_tests

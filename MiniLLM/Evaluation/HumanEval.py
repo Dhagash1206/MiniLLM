@@ -16,8 +16,14 @@ import json
 import re
 from pathlib import Path
 
-from MiniLLM.Evaluation.Common import (CODE_STOP_STRINGS, load_eval_model, load_eval_tokenizer, pick_device,
-                                      run_python, truncate_completion)
+from MiniLLM.Evaluation.Common import (
+    CODE_STOP_STRINGS,
+    load_eval_model,
+    load_eval_tokenizer,
+    pick_device,
+    run_python,
+    truncate_completion,
+)
 from MiniLLM.Evaluation.TextGeneration import generate_texts
 
 CODE_BLOCK = re.compile(r"```(?:python|py)?\s*\n(.*?)(?:```|$)", re.DOTALL)
@@ -35,8 +41,9 @@ def build_program(problem: dict, completion: str, chat: bool) -> str:
     return "\n".join([code, "", problem["test"], f"check({problem['entry_point']})"])
 
 
-def run(model_path: str, tokenizer_dir: str | None, chat: bool, limit: int | None, output: str,
-        batch_size: int = 16) -> dict:
+def run(
+    model_path: str, tokenizer_dir: str | None, chat: bool, limit: int | None, output: str, batch_size: int = 16
+) -> dict:
     from datasets import load_dataset
 
     device = pick_device()
@@ -50,10 +57,20 @@ def run(model_path: str, tokenizer_dir: str | None, chat: bool, limit: int | Non
     chunk_size = batch_size * 4
     for chunk_start in range(0, len(problems), chunk_size):
         chunk = problems[chunk_start : chunk_start + chunk_size]
-        prompts = [f"Complete this Python function:\n```python\n{problem['prompt']}```" if chat
-                   else problem["prompt"] for problem in chunk]
-        completions = generate_texts(model, tokenizer, prompts, device, chat=chat, max_new_tokens=384,
-                                     stop_strings=None if chat else CODE_STOP_STRINGS, batch_size=batch_size)
+        prompts = [
+            f"Complete this Python function:\n```python\n{problem['prompt']}```" if chat else problem["prompt"]
+            for problem in chunk
+        ]
+        completions = generate_texts(
+            model,
+            tokenizer,
+            prompts,
+            device,
+            chat=chat,
+            max_new_tokens=384,
+            stop_strings=None if chat else CODE_STOP_STRINGS,
+            batch_size=batch_size,
+        )
         for problem, completion in zip(chunk, completions):
             success = run_python(build_program(problem, completion, chat))
             passed += success

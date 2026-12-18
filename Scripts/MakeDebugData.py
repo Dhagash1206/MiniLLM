@@ -29,8 +29,11 @@ def collect_documents(max_files: int) -> tuple[list[str], list[str]]:
             tree = ast.parse(source)
         except SyntaxError:
             continue
-        docstrings = [ast.get_docstring(node) for node in ast.walk(tree)
-                      if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))]
+        docstrings = [
+            ast.get_docstring(node)
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Module, ast.FunctionDef, ast.ClassDef))
+        ]
         text = "\n\n".join(doc for doc in docstrings if doc and len(doc.split()) > 8)
         if text:
             english_docs.append(text)
@@ -40,13 +43,19 @@ def collect_documents(max_files: int) -> tuple[list[str], list[str]]:
 def write_source(out_dir: Path, tokenizer, name: str, domain: str, docs: list[str]) -> None:
     eos_id = tokenizer.token_to_id(EOS_TOKEN)
     encodings = tokenizer.encode_batch(docs, add_special_tokens=False)
-    arrays = [np.asarray(encoding.ids + [eos_id], dtype=np.uint16) for encoding in encodings]
+    arrays = [np.asarray([*encoding.ids, eos_id], dtype=np.uint16) for encoding in encodings]
     val_count = max(1, len(arrays) // 10)
     np.concatenate(arrays[:val_count]).tofile(out_dir / f"{name}_val_0000.bin")
     train = np.concatenate(arrays[val_count:])
     train.tofile(out_dir / f"{name}_train_0000.bin")
-    meta = {"source": name, "domain": domain, "train_tokens": int(len(train)),
-            "train_files": [f"{name}_train_0000.bin"], "val_files": [f"{name}_val_0000.bin"], "dtype": "uint16"}
+    meta = {
+        "source": name,
+        "domain": domain,
+        "train_tokens": len(train),
+        "train_files": [f"{name}_train_0000.bin"],
+        "val_files": [f"{name}_val_0000.bin"],
+        "dtype": "uint16",
+    }
     (out_dir / f"{name}.json").write_text(json.dumps(meta, indent=2))
     print(f"{name}: {len(train):,} train tokens")
 

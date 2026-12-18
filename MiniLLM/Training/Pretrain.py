@@ -32,7 +32,6 @@ from MiniLLM.Training.TrainingUtils import (
     cosine_lr,
     seed_everything,
     setup_distributed,
-    unwrap,
 )
 
 PREVIEW_PROMPTS = ["The theory of evolution explains", "def fibonacci(n):\n", "SELECT name, COUNT(*)"]
@@ -46,8 +45,12 @@ def evaluate(model: Transformer, validation: ValidationSet, config, dist_info, a
         loss_sum = torch.zeros((), device=dist_info.device)
         batch_count = torch.zeros((), device=dist_info.device)
         for inputs, targets in validation.batches(
-            domain, config.train.eval_batches, config.train.micro_batch_size, dist_info.rank,
-            dist_info.world_size, dist_info.device,
+            domain,
+            config.train.eval_batches,
+            config.train.micro_batch_size,
+            dist_info.rank,
+            dist_info.world_size,
+            dist_info.device,
         ):
             with autocast_ctx():
                 _, loss = model(inputs, targets)
@@ -71,7 +74,10 @@ def preview_samples(model: Transformer, tokenizer, device, autocast_ctx) -> str:
         input_ids = torch.tensor([tokenizer.encode(prompt)], device=device)
         with autocast_ctx():
             generated = model.generate(
-                input_ids, max_new_tokens=64, temperature=0.8, top_p=0.95,
+                input_ids,
+                max_new_tokens=64,
+                temperature=0.8,
+                top_p=0.95,
                 eos_token_ids=[tokenizer.eos_token_id],
             )
         outputs.append(tokenizer.decode(generated[0].tolist()))
@@ -98,8 +104,9 @@ def main() -> None:
     tokens_dir = ensure_tokens_available(config.data.tokens_dir, config.data.hub_repo)
 
     seq_len = config.model.max_seq_len
-    sampler = PretrainSampler(tokens_dir, seq_len, seed=config.data.seed,
-                              domain_mix=parse_domain_mix(config.data.domain_mix))
+    sampler = PretrainSampler(
+        tokens_dir, seq_len, seed=config.data.seed, domain_mix=parse_domain_mix(config.data.domain_mix)
+    )
     validation = ValidationSet(tokens_dir, seq_len)
 
     tokens_per_micro_step = config.train.micro_batch_size * seq_len * dist_info.world_size
@@ -108,6 +115,7 @@ def main() -> None:
     total_steps = config.train.total_tokens // tokens_per_step
 
     use_cuda = dist_info.device.type == "cuda"
+
     # T4 has no bf16 tensor cores, so fp16 autocast + loss scaling.
     def autocast_ctx():
         if use_cuda:
@@ -121,14 +129,22 @@ def main() -> None:
 
     model = Transformer(config.model).to(dist_info.device)
     optimizer = configure_optimizer(
-        model, config.train.weight_decay, config.train.max_lr,
-        (config.train.beta1, config.train.beta2), dist_info.device.type,
+        model,
+        config.train.weight_decay,
+        config.train.max_lr,
+        (config.train.beta1, config.train.beta2),
+        dist_info.device.type,
     )
 
     checkpoints = CheckpointManager(
-        f"{config.train.checkpoint_dir}/pretrain", config.hub.checkpoint_repo, config.hub.push_checkpoints,
-        config.hub.private, config.hub.squash_history, path_in_repo="pretrain",
-        keep_last=config.train.keep_checkpoints, milestone_interval=config.train.milestone_interval,
+        f"{config.train.checkpoint_dir}/pretrain",
+        config.hub.checkpoint_repo,
+        config.hub.push_checkpoints,
+        config.hub.private,
+        config.hub.squash_history,
+        path_in_repo="pretrain",
+        keep_last=config.train.keep_checkpoints,
+        milestone_interval=config.train.milestone_interval,
     )
     start_step, tokens_seen, wandb_run_id = 0, 0, None
     if dist_info.is_main:
@@ -163,8 +179,9 @@ def main() -> None:
             tokenizer = load_tokenizer(config.data.tokenizer_dir)
         except Exception as error:
             print(f"Tokenizer not found ({error}); skipping sample previews", flush=True)
-        logger = WandbLogger(config.wandb.enabled, config.wandb.project, config.wandb.run_name,
-                             config.to_dict(), wandb_run_id)
+        logger = WandbLogger(
+            config.wandb.enabled, config.wandb.project, config.wandb.run_name, config.to_dict(), wandb_run_id
+        )
         print(
             f"params={raw_model.num_parameters() / 1e6:.1f}M world={dist_info.world_size} "
             f"grad_accum={grad_accum_steps} tokens/step={tokens_per_step:,} steps={total_steps:,} "
@@ -181,11 +198,17 @@ def main() -> None:
             pass  # the interval save already covered the final step
         elif not health.safe_to_save(next_step):
             if dist_info.is_main:
-                print(f"[ckpt] loss unhealthy recently; NOT saving step {next_step} (keeping older checkpoints)",
-                      flush=True)
+                print(
+                    f"[ckpt] loss unhealthy recently; NOT saving step {next_step} (keeping older checkpoints)",
+                    flush=True,
+                )
         elif dist_info.is_main:
-            state = {"step": next_step, "tokens_seen": tokens_seen, "wandb_run_id": logger.run_id if logger else None,
-                     "total_steps": total_steps}
+            state = {
+                "step": next_step,
+                "tokens_seen": tokens_seen,
+                "wandb_run_id": logger.run_id if logger else None,
+                "total_steps": total_steps,
+            }
             if checkpoints.save(raw_model, optimizer, scaler if use_cuda else None, state, config, force=force):
                 saved_steps.add(next_step)
                 print(f"Saved checkpoint at step {next_step}", flush=True)
@@ -206,13 +229,17 @@ def main() -> None:
             loss_accum = torch.zeros((), device=dist_info.device)
             for micro_step in range(grad_accum_steps):
                 inputs, targets = sampler.get_batch(
-                    step * grad_accum_steps + micro_step, dist_info.rank, dist_info.world_size,
-                    config.train.micro_batch_size, dist_info.device,
+                    step * grad_accum_steps + micro_step,
+                    dist_info.rank,
+                    dist_info.world_size,
+                    config.train.micro_batch_size,
+                    dist_info.device,
                 )
                 is_last_micro_step = micro_step == grad_accum_steps - 1
                 # Skip the gradient all-reduce on all but the last micro-step.
                 sync_ctx = (
-                    model.no_sync() if isinstance(model, DistributedDataParallel) and not is_last_micro_step
+                    model.no_sync()
+                    if isinstance(model, DistributedDataParallel) and not is_last_micro_step
                     else contextlib.nullcontext()
                 )
                 with sync_ctx, autocast_ctx():
@@ -231,8 +258,11 @@ def main() -> None:
             all_reduce_mean(loss_accum)
             step_loss = loss_accum.item()
             if not health.update(completed_steps, step_loss) and dist_info.is_main:
-                print(f"[health] step {completed_steps} loss {step_loss:.4f} vs average {health.loss_ema or 0:.4f}; "
-                      "checkpoint saving paused", flush=True)
+                print(
+                    f"[health] step {completed_steps} loss {step_loss:.4f} vs average {health.loss_ema or 0:.4f}; "
+                    "checkpoint saving paused",
+                    flush=True,
+                )
 
             if completed_steps % config.train.log_interval == 0:
                 if use_cuda:
@@ -243,9 +273,12 @@ def main() -> None:
                     tokens_per_second = tokens_per_step * config.train.log_interval / elapsed
                     remaining_hours = (total_steps - completed_steps) * tokens_per_step / tokens_per_second / 3600
                     metrics = {
-                        "train/loss": loss_accum.item(), "train/lr": learning_rate,
-                        "train/grad_norm": grad_norm.item(), "train/tokens_per_sec": tokens_per_second,
-                        "train/tokens_seen": tokens_seen, "train/loss_scale": scaler.get_scale() if use_cuda else 1.0,
+                        "train/loss": loss_accum.item(),
+                        "train/lr": learning_rate,
+                        "train/grad_norm": grad_norm.item(),
+                        "train/tokens_per_sec": tokens_per_second,
+                        "train/tokens_seen": tokens_seen,
+                        "train/loss_scale": scaler.get_scale() if use_cuda else 1.0,
                     }
                     memory_note = ""
                     if use_cuda:

@@ -26,8 +26,17 @@ def run(model_path: str, tokenizer_dir: str, prompts_path: str, chat: bool, outp
 
     sections = [f"# Prompt eval: `{model_path}`\n"]
     for item in prompts:
-        answer = generate_text(model, tokenizer, item["prompt"], device, chat=chat, max_new_tokens=384,
-                               temperature=temperature, top_p=0.9, repetition_penalty=1.1)
+        answer = generate_text(
+            model,
+            tokenizer,
+            item["prompt"],
+            device,
+            chat=chat,
+            max_new_tokens=384,
+            temperature=temperature,
+            top_p=0.9,
+            repetition_penalty=1.1,
+        )
         sections.append(f"## [{item.get('category', 'general')}] {item['prompt']}\n\n```\n{answer.strip()}\n```\n")
         print(f"> {item['prompt']}\n{answer.strip()}\n", flush=True)
     Path(output).parent.mkdir(parents=True, exist_ok=True)

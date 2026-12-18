@@ -273,10 +273,22 @@ class Transformer(nn.Module):
         input_ids = input_ids[:, -self.config.max_seq_len :]
         if attention_mask is not None:
             attention_mask = attention_mask[:, -self.config.max_seq_len :]
-        new_tokens = list(self.stream_generate(
-            input_ids, max_new_tokens, temperature, top_p, top_k, repetition_penalty, eos_token_ids, use_cache,
-            attention_mask, stop_strings, tokenizer, pad_token_id,
-        ))
+        new_tokens = list(
+            self.stream_generate(
+                input_ids,
+                max_new_tokens,
+                temperature,
+                top_p,
+                top_k,
+                repetition_penalty,
+                eos_token_ids,
+                use_cache,
+                attention_mask,
+                stop_strings,
+                tokenizer,
+                pad_token_id,
+            )
+        )
         return torch.cat([input_ids, *new_tokens], dim=1)
 
     @torch.no_grad()

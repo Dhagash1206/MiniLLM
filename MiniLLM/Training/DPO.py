@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import copy
 import time
 
 import torch
@@ -21,6 +20,7 @@ from MiniLLM.Data.ChatData import IGNORE_INDEX, build_dpo_dataset, pad_batch
 from MiniLLM.Data.ShardLoader import ensure_tokenizer_available
 from MiniLLM.Data.Tokenizer import PAD_TOKEN, load_tokenizer
 from MiniLLM.Model import configure_optimizer
+from MiniLLM.Training.SFT import chat_preview, checkpoint_payload, prepare_model_for_finetuning, restore_training_state
 from MiniLLM.Training.TrainingUtils import (
     CheckpointManager,
     Timer,
@@ -34,7 +34,6 @@ from MiniLLM.Training.TrainingUtils import (
     seed_everything,
     setup_distributed,
 )
-from MiniLLM.Training.SFT import chat_preview, checkpoint_payload, prepare_model_for_finetuning, restore_training_state
 
 
 def sequence_logprobs(model, inputs: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
@@ -71,12 +70,24 @@ def main() -> None:
 
     if dist_info.is_main:
         ensure_tokenizer_available(config.data)
-        build_dpo_dataset(config.data.tokenizer_dir, section.dataset, section.split,
-                          section.max_pairs + section.val_pairs, section.max_seq_len, config.data.seed)
+        build_dpo_dataset(
+            config.data.tokenizer_dir,
+            section.dataset,
+            section.split,
+            section.max_pairs + section.val_pairs,
+            section.max_seq_len,
+            config.data.seed,
+        )
     if dist.is_initialized():
         dist.barrier()
-    pairs = build_dpo_dataset(config.data.tokenizer_dir, section.dataset, section.split,
-                              section.max_pairs + section.val_pairs, section.max_seq_len, config.data.seed)
+    pairs = build_dpo_dataset(
+        config.data.tokenizer_dir,
+        section.dataset,
+        section.split,
+        section.max_pairs + section.val_pairs,
+        section.max_seq_len,
+        config.data.seed,
+    )
     tokenizer = load_tokenizer(config.data.tokenizer_dir)
     pad_id = tokenizer.convert_tokens_to_ids(PAD_TOKEN)
     val_pairs, train_pairs = pairs[: section.val_pairs], pairs[section.val_pairs :]
@@ -94,9 +105,15 @@ def main() -> None:
 
     optimizer = configure_optimizer(policy, 0.0, section.max_lr, (0.9, 0.95), dist_info.device.type)
     scaler = torch.amp.GradScaler("cuda", enabled=use_cuda)
-    checkpoints = CheckpointManager(section.output_dir, config.hub.checkpoint_repo, config.hub.push_checkpoints,
-                                    config.hub.private, config.hub.squash_history, path_in_repo="dpo",
-                                    keep_last=config.train.keep_checkpoints)
+    checkpoints = CheckpointManager(
+        section.output_dir,
+        config.hub.checkpoint_repo,
+        config.hub.push_checkpoints,
+        config.hub.private,
+        config.hub.squash_history,
+        path_in_repo="dpo",
+        keep_last=config.train.keep_checkpoints,
+    )
     start_step, wandb_run_id = 0, None
     if dist_info.is_main:
         checkpoints.find_resume_dir()
@@ -113,8 +130,13 @@ def main() -> None:
 
     logger = None
     if dist_info.is_main:
-        logger = WandbLogger(config.wandb.enabled, config.wandb.project,
-                             (config.wandb.run_name or "run") + "-dpo", config.to_dict(), wandb_run_id)
+        logger = WandbLogger(
+            config.wandb.enabled,
+            config.wandb.project,
+            (config.wandb.run_name or "run") + "-dpo",
+            config.to_dict(),
+            wandb_run_id,
+        )
         print(f"DPO: {len(train_pairs):,} train / {len(val_pairs):,} val pairs, {total_steps:,} steps", flush=True)
 
     def pair_batch(batch_pairs):
@@ -130,8 +152,13 @@ def main() -> None:
             policy_logprobs = sequence_logprobs(model, inputs, labels)
             with torch.no_grad():
                 reference_logprobs = sequence_logprobs(reference, inputs, labels)
-        return dpo_loss(policy_logprobs[:half], policy_logprobs[half:],
-                        reference_logprobs[:half], reference_logprobs[half:], section.beta)
+        return dpo_loss(
+            policy_logprobs[:half],
+            policy_logprobs[half:],
+            reference_logprobs[:half],
+            reference_logprobs[half:],
+            section.beta,
+        )
 
     @torch.no_grad()
     def evaluate() -> dict[str, float]:
@@ -157,8 +184,16 @@ def main() -> None:
         if dist_info.is_main and next_step not in saved_steps:
             model_state, extra_files = checkpoint_payload(raw_policy, section)
             state = {"step": next_step, "total_steps": total_steps, "wandb_run_id": logger.run_id if logger else None}
-            if checkpoints.save(raw_policy, optimizer, scaler if use_cuda else None, state, config, force=force,
-                                extra_files=extra_files, model_state=model_state):
+            if checkpoints.save(
+                raw_policy,
+                optimizer,
+                scaler if use_cuda else None,
+                state,
+                config,
+                force=force,
+                extra_files=extra_files,
+                model_state=model_state,
+            ):
                 saved_steps.add(next_step)
         if dist.is_initialized():
             dist.barrier()
@@ -176,21 +211,30 @@ def main() -> None:
 
             stats = torch.zeros(4, device=dist_info.device)
             for micro_step in range(section.grad_accum_steps):
-                first = ((step_in_epoch * section.grad_accum_steps + micro_step) * dist_info.world_size
-                         + dist_info.rank) * section.micro_batch_size
+                first = (
+                    (step_in_epoch * section.grad_accum_steps + micro_step) * dist_info.world_size + dist_info.rank
+                ) * section.micro_batch_size
                 batch_pairs = [train_pairs[int(i)] for i in order[first : first + section.micro_batch_size]]
                 is_last = micro_step == section.grad_accum_steps - 1
-                sync_ctx = (policy.no_sync() if isinstance(policy, DistributedDataParallel) and not is_last
-                            else contextlib.nullcontext())
+                sync_ctx = (
+                    policy.no_sync()
+                    if isinstance(policy, DistributedDataParallel) and not is_last
+                    else contextlib.nullcontext()
+                )
                 with sync_ctx:
                     loss, chosen_reward, rejected_reward, accuracy = compute_loss(policy, batch_pairs)
                     scaler.scale(loss / section.grad_accum_steps).backward()
-                stats += torch.stack([loss.detach(), chosen_reward.detach(), rejected_reward.detach(),
-                                      accuracy.detach()]).float() / section.grad_accum_steps
+                stats += (
+                    torch.stack(
+                        [loss.detach(), chosen_reward.detach(), rejected_reward.detach(), accuracy.detach()]
+                    ).float()
+                    / section.grad_accum_steps
+                )
 
             scaler.unscale_(optimizer)
             grad_norm = torch.nn.utils.clip_grad_norm_(
-                [param for param in raw_policy.parameters() if param.requires_grad], section.grad_clip)
+                [param for param in raw_policy.parameters() if param.requires_grad], section.grad_clip
+            )
             scaler.step(optimizer)
             scaler.update()
             optimizer.zero_grad(set_to_none=True)
@@ -199,12 +243,20 @@ def main() -> None:
             if completed_steps % section.log_interval == 0:
                 all_reduce_mean(stats)
                 if dist_info.is_main:
-                    metrics = {"dpo/loss": stats[0].item(), "dpo/chosen_reward": stats[1].item(),
-                               "dpo/rejected_reward": stats[2].item(), "dpo/reward_accuracy": stats[3].item(),
-                               "dpo/lr": learning_rate, "dpo/grad_norm": grad_norm.item(),
-                               "dpo/sec_per_step": (time.time() - window_start) / section.log_interval}
-                    print(f"dpo step {completed_steps}/{total_steps} loss {metrics['dpo/loss']:.4f} "
-                          f"acc {metrics['dpo/reward_accuracy']:.3f}", flush=True)
+                    metrics = {
+                        "dpo/loss": stats[0].item(),
+                        "dpo/chosen_reward": stats[1].item(),
+                        "dpo/rejected_reward": stats[2].item(),
+                        "dpo/reward_accuracy": stats[3].item(),
+                        "dpo/lr": learning_rate,
+                        "dpo/grad_norm": grad_norm.item(),
+                        "dpo/sec_per_step": (time.time() - window_start) / section.log_interval,
+                    }
+                    print(
+                        f"dpo step {completed_steps}/{total_steps} loss {metrics['dpo/loss']:.4f} "
+                        f"acc {metrics['dpo/reward_accuracy']:.3f}",
+                        flush=True,
+                    )
                     logger.log(metrics, completed_steps)
                 window_start = time.time()
 
