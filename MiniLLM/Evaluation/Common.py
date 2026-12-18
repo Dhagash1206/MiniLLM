@@ -60,22 +60,39 @@ class HFCausalLMAdapter(torch.nn.Module):
         return logits, loss
 
     @torch.no_grad()
-    def generate(self, input_ids: torch.Tensor, max_new_tokens: int, temperature: float = 0.8,
-                 top_p: float | None = 0.95, top_k: int | None = None, repetition_penalty: float = 1.0,
-                 eos_token_ids: list[int] | None = None, use_cache: bool = True,
-                 attention_mask: torch.Tensor | None = None, stop_strings: list[str] | None = None,
-                 tokenizer=None, pad_token_id: int | None = None) -> torch.Tensor:
+    def generate(
+        self,
+        input_ids: torch.Tensor,
+        max_new_tokens: int,
+        temperature: float = 0.8,
+        top_p: float | None = 0.95,
+        top_k: int | None = None,
+        repetition_penalty: float = 1.0,
+        eos_token_ids: list[int] | None = None,
+        use_cache: bool = True,
+        attention_mask: torch.Tensor | None = None,
+        stop_strings: list[str] | None = None,
+        tokenizer=None,
+        pad_token_id: int | None = None,
+    ) -> torch.Tensor:
         do_sample = temperature > 0
         eos_ids = [token_id for token_id in (eos_token_ids or []) if token_id is not None]
         if pad_token_id is None:
             pad_token_id = eos_ids[0] if eos_ids else 0
         stop_kwargs = {"stop_strings": stop_strings, "tokenizer": tokenizer} if stop_strings else {}
         return self.hf_model.generate(
-            input_ids=input_ids, attention_mask=attention_mask if attention_mask is not None else
-            torch.ones_like(input_ids), max_new_tokens=max_new_tokens,
-            do_sample=do_sample, temperature=temperature if do_sample else None, top_p=top_p if do_sample else None,
-            top_k=top_k if do_sample else None, repetition_penalty=repetition_penalty,
-            eos_token_id=eos_ids or None, pad_token_id=pad_token_id, use_cache=use_cache, **stop_kwargs,
+            input_ids=input_ids,
+            attention_mask=attention_mask if attention_mask is not None else torch.ones_like(input_ids),
+            max_new_tokens=max_new_tokens,
+            do_sample=do_sample,
+            temperature=temperature if do_sample else None,
+            top_p=top_p if do_sample else None,
+            top_k=top_k if do_sample else None,
+            repetition_penalty=repetition_penalty,
+            eos_token_id=eos_ids or None,
+            pad_token_id=pad_token_id,
+            use_cache=use_cache,
+            **stop_kwargs,
         )
 
 
@@ -87,8 +104,8 @@ def load_eval_model(path: str, device: torch.device, max_seq_len: int = 2048, hf
     if path.startswith(HF_PREFIX):
         from transformers import AutoModelForCausalLM
 
-        hf_model = AutoModelForCausalLM.from_pretrained(path[len(HF_PREFIX):], dtype=hf_dtype).to(device).eval()
-        context = getattr(hf_model.config, "max_position_embeddings", None) or getattr(hf_model.config, "n_positions")
+        hf_model = AutoModelForCausalLM.from_pretrained(path[len(HF_PREFIX) :], dtype=hf_dtype).to(device).eval()
+        context = getattr(hf_model.config, "max_position_embeddings", None) or hf_model.config.n_positions
         # Cap long-context baselines so prompts are truncated the same way as for MiniLLM.
         return HFCausalLMAdapter(hf_model, min(int(context), max_seq_len))
     from MiniLLM.HFExport import load_any_model
@@ -101,7 +118,7 @@ def load_eval_tokenizer(model_path: str, tokenizer_dir: str | None):
     from transformers import AutoTokenizer
 
     if tokenizer_dir is None and model_path.startswith(HF_PREFIX):
-        tokenizer_dir = model_path[len(HF_PREFIX):]
+        tokenizer_dir = model_path[len(HF_PREFIX) :]
     if tokenizer_dir is None:
         raise ValueError("--tokenizer is required for MiniLLM checkpoints")
     return AutoTokenizer.from_pretrained(tokenizer_dir)
@@ -130,10 +147,9 @@ def limit_child_resources(cpu_seconds: int) -> None:
         (resource.RLIMIT_CORE, 0),
     ]
     for limit, value in limits:
-        try:
+        # macOS rejects RLIMIT_AS; the other caps still apply.
+        with contextlib.suppress(ValueError, OSError):
             resource.setrlimit(limit, (value, value))
-        except (ValueError, OSError):
-            pass  # macOS rejects RLIMIT_AS; the other caps still apply
 
 
 def run_python(program: str, timeout_seconds: float = CODE_TIMEOUT_SECONDS) -> bool:
@@ -148,8 +164,12 @@ def run_python(program: str, timeout_seconds: float = CODE_TIMEOUT_SECONDS) -> b
         try:
             # -X utf8: with no LANG in the empty environment, printing non-ASCII must not fail the program.
             result = subprocess.run(
-                [sys.executable, "-I", "-X", "utf8", str(script)], cwd=work_dir, env={}, capture_output=True,
-                timeout=timeout_seconds, preexec_fn=lambda: limit_child_resources(int(timeout_seconds) + 1),
+                [sys.executable, "-I", "-X", "utf8", str(script)],
+                cwd=work_dir,
+                env={},
+                capture_output=True,
+                timeout=timeout_seconds,
+                preexec_fn=lambda: limit_child_resources(int(timeout_seconds) + 1),
             )
         except subprocess.TimeoutExpired:
             return False

@@ -61,8 +61,11 @@ def run(model_path: str, tokenizer_dir: str | None, limit: int | None = None) ->
         correct_norm += prediction_norm == label
         if index % 1000 == 0:
             print(f"{index}/{len(examples)} acc_norm={correct_norm / index:.4f}", flush=True)
-    results = {"hellaswag_acc": correct / len(examples), "hellaswag_acc_norm": correct_norm / len(examples),
-               "hellaswag_n": len(examples)}
+    results = {
+        "hellaswag_acc": correct / len(examples),
+        "hellaswag_acc_norm": correct_norm / len(examples),
+        "hellaswag_n": len(examples),
+    }
     print(json.dumps(results, indent=2))
     return results
 

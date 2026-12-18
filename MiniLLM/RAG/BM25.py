@@ -12,15 +12,17 @@ import heapq
 import math
 import re
 from collections import Counter
-from typing import Sequence
+from collections.abc import Sequence
 
 WORD_PATTERN = re.compile(r"\w+")
-STOPWORDS = frozenset("""
+STOPWORDS = frozenset(
+    """
     a about after all also an and any are as at be been but by can could did do does for from had has have he her
     his how i if in into is it its may me more most my no not of on one or other our out she so some such than that
     the their them then there these they this those to up us was we were what when where which while who whom whose
     why will with would you your
-""".split())
+""".split()
+)
 
 
 def normalize_word(word: str) -> str:

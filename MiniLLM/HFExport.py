@@ -44,7 +44,7 @@ def build_hf_model(model: Transformer, tokenizer):
         dtype=torch.float32,
     )
     hf_model = LlamaForCausalLM(hf_config)
-    state_dict = to_hf_state_dict({k: v for k, v in model.state_dict().items()})
+    state_dict = to_hf_state_dict(dict(model.state_dict()))
     missing, unexpected = hf_model.load_state_dict(state_dict, strict=False)
     # The only tolerated mismatch is the tied lm_head when HF does not store it separately.
     if [key for key in missing if key != "lm_head.weight"] or unexpected:
@@ -82,11 +82,16 @@ def from_hf(model_dir_or_repo: str) -> Transformer:
     hf_config = json.loads((local_dir / "config.json").read_text())
     rope_parameters = hf_config.get("rope_parameters") or {}
     config = ModelConfig(
-        vocab_size=hf_config["vocab_size"], dim=hf_config["hidden_size"], n_layers=hf_config["num_hidden_layers"],
-        n_heads=hf_config["num_attention_heads"], n_kv_heads=hf_config["num_key_value_heads"],
-        ffn_hidden_dim=hf_config["intermediate_size"], max_seq_len=hf_config["max_position_embeddings"],
+        vocab_size=hf_config["vocab_size"],
+        dim=hf_config["hidden_size"],
+        n_layers=hf_config["num_hidden_layers"],
+        n_heads=hf_config["num_attention_heads"],
+        n_kv_heads=hf_config["num_key_value_heads"],
+        ffn_hidden_dim=hf_config["intermediate_size"],
+        max_seq_len=hf_config["max_position_embeddings"],
         rope_theta=rope_parameters.get("rope_theta", hf_config.get("rope_theta", 10000.0)),
-        norm_eps=hf_config["rms_norm_eps"], tie_embeddings=hf_config.get("tie_word_embeddings", True),
+        norm_eps=hf_config["rms_norm_eps"],
+        tie_embeddings=hf_config.get("tie_word_embeddings", True),
         gradient_checkpointing=False,
     )
     state_dict = {}

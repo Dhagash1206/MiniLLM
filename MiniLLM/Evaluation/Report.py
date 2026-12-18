@@ -73,9 +73,10 @@ def loss_curve_svg(train_points: list[tuple], eval_points: list[tuple], width: i
         f'font-size="12"><rect width="100%" height="100%" fill="white"/>',
         f'<line x1="{margin_left}" y1="{margin_top + plot_height}" x2="{margin_left + plot_width}" '
         f'y2="{margin_top + plot_height}" stroke="#888"/>',
-        f'<line x1="{margin_left}" y1="{margin_top}" x2="{margin_left}" y2="{margin_top + plot_height}" stroke="#888"/>',
+        f'<line x1="{margin_left}" y1="{margin_top}" x2="{margin_left}" y2="{margin_top + plot_height}" '
+        f'stroke="#888"/>',
         f'<text x="{margin_left + plot_width / 2}" y="{height - 8}" text-anchor="middle">tokens seen '
-        f'(max {max_tokens / 1e6:,.0f}M)</text>',
+        f"(max {max_tokens / 1e6:,.0f}M)</text>",
         f'<text x="{margin_left - 8}" y="{margin_top + 10}" text-anchor="end">{max_loss:.2f}</text>',
         f'<text x="{margin_left - 8}" y="{margin_top + plot_height}" text-anchor="end">{min_loss:.2f}</text>',
     ]
@@ -84,8 +85,10 @@ def loss_curve_svg(train_points: list[tuple], eval_points: list[tuple], width: i
         polyline = " ".join(to_xy(tokens, loss) for tokens, loss in points)
         parts.append(f'<polyline fill="none" stroke="{color}" stroke-width="1.5" points="{polyline}"/>')
         legend_y = margin_top + 16 + index * 18
-        parts.append(f'<line x1="{width - margin_right + 12}" y1="{legend_y - 4}" x2="{width - margin_right + 32}" '
-                     f'y2="{legend_y - 4}" stroke="{color}" stroke-width="2"/>')
+        parts.append(
+            f'<line x1="{width - margin_right + 12}" y1="{legend_y - 4}" x2="{width - margin_right + 32}" '
+            f'y2="{legend_y - 4}" stroke="{color}" stroke-width="2"/>'
+        )
         parts.append(f'<text x="{width - margin_right + 38}" y="{legend_y}">{name}</text>')
     parts.append("</svg>")
     return "\n".join(parts)
@@ -104,10 +107,13 @@ def results_table(results: list[dict]) -> str:
     for result in sorted(results, key=lambda item: item["name"]):
         cells = [format_score(key, result["scores"].get(key)) for key, _ in COLUMNS]
         rows.append(f"| {result['name']} | " + " | ".join(cells) + " |")
-    notes = sorted({f"`{result['name']}`: first {result['limit']} examples per task"
-                    for result in results if result.get("limit")})
-    footer = ("\n\nAccuracies and pass@1 in %. Perplexity uses MiniLLM's own tokenizer, so it is only "
-              "comparable between MiniLLM checkpoints.")
+    notes = sorted(
+        {f"`{result['name']}`: first {result['limit']} examples per task" for result in results if result.get("limit")}
+    )
+    footer = (
+        "\n\nAccuracies and pass@1 in %. Perplexity uses MiniLLM's own tokenizer, so it is only "
+        "comparable between MiniLLM checkpoints."
+    )
     if notes:
         footer += "\n\nPartial runs: " + "; ".join(notes) + "."
     return "\n".join(rows) + footer
@@ -135,8 +141,11 @@ def model_card(config_path: str | None, model_name: str, result: dict | None, ha
         ]
     score_lines = ["Not evaluated yet: run `python -m MiniLLM.Evaluation.RunSuite`."]
     if result:
-        score_lines = [f"- {label}: {format_score(key, result['scores'][key])}"
-                       for key, label in COLUMNS if key in result["scores"]]
+        score_lines = [
+            f"- {label}: {format_score(key, result['scores'][key])}"
+            for key, label in COLUMNS
+            if key in result["scores"]
+        ]
     curve = "![Loss curve](loss_curve.svg)\n\n" if has_curve else ""
     return f"""# {model_name}
 
@@ -188,8 +197,11 @@ def main() -> None:
             (out_dir / "loss_curve.csv").write_text("\n".join(rows) + "\n")
             has_curve = True
 
-    results = [json.loads(path.read_text()) for path in sorted(Path(args.results_dir).glob("*.json"))
-               if not path.name.endswith("_samples.json")]
+    results = [
+        json.loads(path.read_text())
+        for path in sorted(Path(args.results_dir).glob("*.json"))
+        if not path.name.endswith("_samples.json")
+    ]
     if results:
         (out_dir / "RESULTS.md").write_text("# Results\n\n" + results_table(results) + "\n")
     own_result = next((result for result in results if result["name"] == args.model_name), None)

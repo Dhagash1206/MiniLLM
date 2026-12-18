@@ -24,7 +24,7 @@ BLIMP_REPO = "nyu-mll/blimp"
 def sentence_log_probs(model, tokenizer, sentences: list[str], device) -> list[float]:
     # A leading EOS/BOS gives the first word a context to be scored against.
     start_id = tokenizer.bos_token_id if tokenizer.bos_token_id is not None else tokenizer.eos_token_id
-    sequences = [[start_id] + tokenizer.encode(sentence, add_special_tokens=False) for sentence in sentences]
+    sequences = [[start_id, *tokenizer.encode(sentence, add_special_tokens=False)] for sentence in sentences]
     max_len = max(len(sequence) for sequence in sequences)
     tokens = torch.zeros((len(sequences), max_len), dtype=torch.long)
     mask = torch.zeros((len(sequences), max_len), dtype=torch.bool)
@@ -54,7 +54,9 @@ def run(model_path: str, tokenizer_dir: str | None, limit_per_task: int | None, 
         for start in range(0, len(pairs), batch_pairs):
             batch = pairs[start : start + batch_pairs]
             scores = sentence_log_probs(
-                model, tokenizer, [pair["sentence_good"] for pair in batch] + [pair["sentence_bad"] for pair in batch],
+                model,
+                tokenizer,
+                [pair["sentence_good"] for pair in batch] + [pair["sentence_bad"] for pair in batch],
                 device,
             )
             good, bad = scores[: len(batch)], scores[len(batch) :]

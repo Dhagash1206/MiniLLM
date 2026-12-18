@@ -4,8 +4,16 @@ from MiniLLM.Config import ModelConfig
 from MiniLLM.LoRA import apply_lora, merged_state_dict
 from MiniLLM.Model import KVCache, Transformer, sample_next_token
 
-TINY = ModelConfig(vocab_size=97, dim=64, n_layers=2, n_heads=4, n_kv_heads=2, ffn_hidden_dim=128,
-                   max_seq_len=32, gradient_checkpointing=False)
+TINY = ModelConfig(
+    vocab_size=97,
+    dim=64,
+    n_layers=2,
+    n_heads=4,
+    n_kv_heads=2,
+    ffn_hidden_dim=128,
+    max_seq_len=32,
+    gradient_checkpointing=False,
+)
 
 
 def make_model(seed: int = 0) -> Transformer:
@@ -93,8 +101,15 @@ def test_stop_strings_and_eos_end_rows_independently():
     # Stop row 0 on the text of its own 3rd-4th tokens; stop row 1 on its 2nd token as EOS.
     stop_text = tokenizer.decode(free_run[0, 2:4].tolist())
     eos_id = int(free_run[1, 1])
-    output = model.generate(prompt, max_new_tokens=10, temperature=0, stop_strings=[stop_text],
-                            tokenizer=tokenizer, eos_token_ids=[eos_id], pad_token_id=0)[:, 4:]
+    output = model.generate(
+        prompt,
+        max_new_tokens=10,
+        temperature=0,
+        stop_strings=[stop_text],
+        tokenizer=tokenizer,
+        eos_token_ids=[eos_id],
+        pad_token_id=0,
+    )[:, 4:]
     row0_end = next(i for i in range(10) if stop_text in tokenizer.decode(free_run[0, : i + 1].tolist())) + 1
     row1_end = next(i for i in range(10) if int(free_run[1, i]) == eos_id) + 1
     assert row0_end <= 4 and row1_end <= 2

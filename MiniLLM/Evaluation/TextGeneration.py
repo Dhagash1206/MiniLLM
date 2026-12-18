@@ -13,15 +13,19 @@ from MiniLLM.Evaluation.Common import autocast_context
 def format_prompt(tokenizer, prompt: str, chat: bool) -> str:
     if not chat:
         return prompt
-    return tokenizer.apply_chat_template([{"role": "user", "content": prompt}], tokenize=False,
-                                         add_generation_prompt=True)
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}], tokenize=False, add_generation_prompt=True
+    )
 
 
 def stop_token_ids(tokenizer) -> list[int]:
     # Baseline tokenizers may lack <|im_end|> (None, or mapped to unk).
     im_end_id = tokenizer.convert_tokens_to_ids(IM_END)
-    return sorted(token_id for token_id in {tokenizer.eos_token_id, im_end_id}
-                  if token_id is not None and token_id != tokenizer.unk_token_id)
+    return sorted(
+        token_id
+        for token_id in {tokenizer.eos_token_id, im_end_id}
+        if token_id is not None and token_id != tokenizer.unk_token_id
+    )
 
 
 def cut_at_stop_strings(text: str, stop_strings: list[str] | None) -> str:
@@ -46,8 +50,10 @@ def generate_texts(
     # Leave room for the answer inside the context window (keeps at least half for the prompt).
     max_new_tokens = min(max_new_tokens, model.config.max_seq_len // 2)
     prompt_budget = model.config.max_seq_len - max_new_tokens
-    encoded = [tokenizer.encode(format_prompt(tokenizer, prompt, chat), add_special_tokens=False)[-prompt_budget:]
-               for prompt in prompts]
+    encoded = [
+        tokenizer.encode(format_prompt(tokenizer, prompt, chat), add_special_tokens=False)[-prompt_budget:]
+        for prompt in prompts
+    ]
     stop_ids = stop_token_ids(tokenizer)
     pad_id = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else (stop_ids[0] if stop_ids else 0)
 
@@ -63,9 +69,15 @@ def generate_texts(
             attention_mask[row, width - len(encoded[index]) :] = 1
         with autocast_context(device):
             output = model.generate(
-                input_ids.to(device), max_new_tokens=max_new_tokens, temperature=temperature, top_p=top_p,
-                repetition_penalty=repetition_penalty, eos_token_ids=stop_ids,
-                attention_mask=attention_mask.to(device), stop_strings=stop_strings, tokenizer=tokenizer,
+                input_ids.to(device),
+                max_new_tokens=max_new_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                repetition_penalty=repetition_penalty,
+                eos_token_ids=stop_ids,
+                attention_mask=attention_mask.to(device),
+                stop_strings=stop_strings,
+                tokenizer=tokenizer,
                 pad_token_id=pad_id,
             )
         for row, index in enumerate(indices):
@@ -101,8 +113,13 @@ def stream_text(
     holdback = max(map(len, stop_strings)) - 1 if stop_strings else 0
     with autocast_context(device):
         for next_token in model.stream_generate(
-            torch.tensor([input_ids], device=device), max_new_tokens, temperature=temperature, top_p=top_p,
-            eos_token_ids=stop_ids, stop_strings=stop_strings, tokenizer=tokenizer,
+            torch.tensor([input_ids], device=device),
+            max_new_tokens,
+            temperature=temperature,
+            top_p=top_p,
+            eos_token_ids=stop_ids,
+            stop_strings=stop_strings,
+            tokenizer=tokenizer,
         ):
             token_id = int(next_token)
             if token_id in stop_ids:

@@ -43,7 +43,7 @@ def mark(correct: bool) -> str:
 
 def markdown_cell(text: str, limit: int = 90) -> str:
     text = " ".join(text.split()).replace("|", "\\|")
-    return text if len(text) <= limit else text[:limit - 3] + "..."
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def build_report(rows: list[dict], model_description: str) -> str:
@@ -72,7 +72,8 @@ def build_report(rows: list[dict], model_description: str) -> str:
             f"| {markdown_cell(row['question'], 60)} | {markdown_cell(row['answers'][0], 20)} "
             f"| {mark(row['retrieval_hit'])} "
             f"| {mark(row['correct_without'])} {markdown_cell(row['answer_without'])} "
-            f"| {mark(row['correct_with'])} {markdown_cell(row['answer_with'])} |")
+            f"| {mark(row['correct_with'])} {markdown_cell(row['answer_with'])} |"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -84,7 +85,7 @@ def main() -> None:
     add_pipeline_arguments(parser)
     args = parser.parse_args()
 
-    questions = load_questions(args.questions)[:args.limit]
+    questions = load_questions(args.questions)[: args.limit]
     pipeline = load_pipeline(args)
     started = time.perf_counter()
     rows = []
@@ -103,16 +104,22 @@ def main() -> None:
             "sources": [passage.label for passage in with_retrieval.passages],
         }
         rows.append(row)
-        print(f"[{number}/{len(questions)}] hit={row['retrieval_hit']!s:5} without={row['correct_without']!s:5} "
-              f"with={row['correct_with']!s:5} {item['question']}", flush=True)
+        print(
+            f"[{number}/{len(questions)}] hit={row['retrieval_hit']!s:5} without={row['correct_without']!s:5} "
+            f"with={row['correct_with']!s:5} {item['question']}",
+            flush=True,
+        )
 
-    model_description = (f"`{args.model}` ({args.dtype}), {'chat' if pipeline.chat else 'base'} prompt, "
-                         f"{pipeline.token_budget}-token budget, top {pipeline.top_k} of {pipeline.pages} pages")
+    model_description = (
+        f"`{args.model}` ({args.dtype}), {'chat' if pipeline.chat else 'base'} prompt, "
+        f"{pipeline.token_budget}-token budget, top {pipeline.top_k} of {pipeline.pages} pages"
+    )
     report = build_report(rows, model_description)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(report, encoding="utf-8")
     Path(args.out).with_suffix(".jsonl").write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8"
+    )
     print(report)
     print(f"Wrote {args.out} in {time.perf_counter() - started:.0f}s")
 

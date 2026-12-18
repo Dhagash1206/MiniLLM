@@ -22,20 +22,24 @@ def test_humaneval_program_base_and_chat():
 
 
 def test_report_parses_logs_and_renders_table():
-    log = "\n".join([
-        "params=42.5M world=1 grad_accum=8 tokens/step=65,536 steps=20 train_windows=1",
-        "step 10/20 loss 6.5000 lr 1e-3 gnorm 1.0 9.0k tok/s eta 0.1h",
-        "eval val/english_loss=6.4000 val/english_ppl=601.8450",
-        "step 20/20 loss 5.0000 lr 1e-4 gnorm 1.0 9.0k tok/s eta 0.0h",
-    ])
+    log = "\n".join(
+        [
+            "params=42.5M world=1 grad_accum=8 tokens/step=65,536 steps=20 train_windows=1",
+            "step 10/20 loss 6.5000 lr 1e-3 gnorm 1.0 9.0k tok/s eta 0.1h",
+            "eval val/english_loss=6.4000 val/english_ppl=601.8450",
+            "step 20/20 loss 5.0000 lr 1e-4 gnorm 1.0 9.0k tok/s eta 0.0h",
+        ]
+    )
     train_points, eval_points = parse_training_log(log, tokens_per_step=100)
     assert train_points == [(10, 1000, 6.5), (20, 2000, 5.0)]
     assert eval_points[0][2]["english_loss"] == 6.4
     assert loss_curve_svg(train_points, eval_points).startswith("<svg")
 
-    table = results_table([
-        {"name": "gpt2", "limit": None, "scores": {"hellaswag_acc_norm": 0.311, "blimp_acc": 0.82}},
-        {"name": "minillm", "limit": 100, "scores": {"english_ppl": 21.5}},
-    ])
+    table = results_table(
+        [
+            {"name": "gpt2", "limit": None, "scores": {"hellaswag_acc_norm": 0.311, "blimp_acc": 0.82}},
+            {"name": "minillm", "limit": 100, "scores": {"english_ppl": 21.5}},
+        ]
+    )
     assert "| gpt2 | 31.1 | 82.0 | - |" in table
     assert "21.50" in table and "first 100 examples" in table

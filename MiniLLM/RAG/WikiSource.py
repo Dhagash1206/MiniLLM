@@ -15,9 +15,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable
 
 from MiniLLM.RAG.BM25 import BM25
 
@@ -28,11 +28,13 @@ MIN_SECONDS_BETWEEN_REQUESTS = 1.0
 MAX_RETRY_DELAY_SECONDS = 60.0
 RETRYABLE_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 # Wikipedia's search matches keywords; question words and fillers only pull in unrelated pages.
-QUESTION_WORDS = frozenset("""
+QUESTION_WORDS = frozenset(
+    """
     a an and are as at be by can could did do does for from had has have how i in is it me my of on or please
     tell that the their there these this those to was were what when where which who whom whose why will with
     would you your about name named called give list explain describe
-""".split())
+""".split()
+)
 
 JsonFetcher = Callable[[str, dict], dict]
 
@@ -68,8 +70,9 @@ def retry_delay_seconds(error: Exception, attempt: int) -> float:
     return min(2.0 ** (attempt + 1), MAX_RETRY_DELAY_SECONDS)
 
 
-def fetch_json_over_http(url: str, params: dict, user_agent: str, timeout_seconds: float = 20.0,
-                         retries: int = 5) -> dict:
+def fetch_json_over_http(
+    url: str, params: dict, user_agent: str, timeout_seconds: float = 20.0, retries: int = 5
+) -> dict:
     query = urllib.parse.urlencode({**params, "format": "json", "formatversion": 2})
     request = urllib.request.Request(f"{url}?{query}", headers={"User-Agent": user_agent})
     for attempt in range(retries):
@@ -88,9 +91,14 @@ def fetch_json_over_http(url: str, params: dict, user_agent: str, timeout_second
 
 
 class WikiSource:
-    def __init__(self, cache_dir: str | Path = DEFAULT_CACHE_DIR, language: str = "en", offline: bool = False,
-                 fetch_json: JsonFetcher | None = None,
-                 min_seconds_between_requests: float = MIN_SECONDS_BETWEEN_REQUESTS):
+    def __init__(
+        self,
+        cache_dir: str | Path = DEFAULT_CACHE_DIR,
+        language: str = "en",
+        offline: bool = False,
+        fetch_json: JsonFetcher | None = None,
+        min_seconds_between_requests: float = MIN_SECONDS_BETWEEN_REQUESTS,
+    ):
         self.cache_dir = Path(cache_dir)
         self.pages_dir = self.cache_dir / "pages"
         self.searches_dir = self.cache_dir / "searches"
@@ -135,8 +143,9 @@ class WikiSource:
             # Titles are repeated so a title match outweighs a passing mention deep in a long article.
             ranker = BM25([f"{page.title} " * 3 + page.text for page in pages])
             return [pages[index].title for index, _ in ranker.top_k(query, limit)]
-        response = self._call_api({"action": "query", "list": "search", "srsearch": query, "srlimit": limit,
-                                   "srprop": "", "srwhat": "text"})
+        response = self._call_api(
+            {"action": "query", "list": "search", "srsearch": query, "srlimit": limit, "srprop": "", "srwhat": "text"}
+        )
         titles = [hit["title"] for hit in response.get("query", {}).get("search", [])]
         self.searches_dir.mkdir(parents=True, exist_ok=True)
         cache_path.write_text(json.dumps(titles, ensure_ascii=False), encoding="utf-8")
@@ -149,14 +158,23 @@ class WikiSource:
             return self._read_page(cache_path)
         if self.offline:
             return None
-        response = self._call_api({"action": "query", "prop": "extracts|info", "explaintext": 1, "redirects": 1,
-                                   "inprop": "url", "titles": title})
+        response = self._call_api(
+            {
+                "action": "query",
+                "prop": "extracts|info",
+                "explaintext": 1,
+                "redirects": 1,
+                "inprop": "url",
+                "titles": title,
+            }
+        )
         pages = response.get("query", {}).get("pages", [])
         if not pages or pages[0].get("missing") or not pages[0].get("extract", "").strip():
             return None
         found = pages[0]
-        page = WikiPage(found["title"], found.get("fullurl") or f"https://en.wikipedia.org/wiki/{found['title']}",
-                        found["extract"])
+        page = WikiPage(
+            found["title"], found.get("fullurl") or f"https://en.wikipedia.org/wiki/{found['title']}", found["extract"]
+        )
         self.save_page(page, requested_title=title)
         return page
 

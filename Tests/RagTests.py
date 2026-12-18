@@ -2,6 +2,7 @@
 
 import argparse
 import io
+import itertools
 import time
 import urllib.error
 import urllib.request
@@ -11,8 +12,8 @@ import torch
 
 from MiniLLM.Config import ModelConfig
 from MiniLLM.Data.Tokenizer import load_tokenizer
-from MiniLLM.Model import Transformer
 from MiniLLM.Evaluation.Common import HFCausalLMAdapter, load_eval_model
+from MiniLLM.Model import Transformer
 from MiniLLM.RAG.Answer import (
     DEFAULT_MODEL,
     HF_DTYPES,
@@ -34,16 +35,29 @@ from MiniLLM.RAG.WikiSource import (
     search_query_from_question,
 )
 
-CANBERRA = WikiPage("Canberra", "https://en.wikipedia.org/wiki/Canberra", (
-    "Canberra is the capital city of Australia. It was founded in 1913 as a planned city.\n\n"
-    "== Geography ==\nThe city lies at the northern end of the Australian Capital Territory.\n\n"
-    "== Climate ==\nCanberra has warm summers and cool winters with frequent frosts.\n\n"
-    "== See also ==\nList of cities in Australia\n\n== References ==\n"))
-SYDNEY = WikiPage("Sydney", "https://en.wikipedia.org/wiki/Sydney", (
-    "Sydney is the most populous city in Australia. It is not the capital.\n\n"
-    "== Harbour ==\nThe Sydney Opera House stands on the harbour."))
-PYTHON = WikiPage("Python (programming language)", "https://en.wikipedia.org/wiki/Python_(programming_language)",
-                  "Python is a programming language created by Guido van Rossum and first released in 1991.")
+CANBERRA = WikiPage(
+    "Canberra",
+    "https://en.wikipedia.org/wiki/Canberra",
+    (
+        "Canberra is the capital city of Australia. It was founded in 1913 as a planned city.\n\n"
+        "== Geography ==\nThe city lies at the northern end of the Australian Capital Territory.\n\n"
+        "== Climate ==\nCanberra has warm summers and cool winters with frequent frosts.\n\n"
+        "== See also ==\nList of cities in Australia\n\n== References ==\n"
+    ),
+)
+SYDNEY = WikiPage(
+    "Sydney",
+    "https://en.wikipedia.org/wiki/Sydney",
+    (
+        "Sydney is the most populous city in Australia. It is not the capital.\n\n"
+        "== Harbour ==\nThe Sydney Opera House stands on the harbour."
+    ),
+)
+PYTHON = WikiPage(
+    "Python (programming language)",
+    "https://en.wikipedia.org/wiki/Python_(programming_language)",
+    "Python is a programming language created by Guido van Rossum and first released in 1991.",
+)
 
 
 def count_words(text: str) -> int:
@@ -66,8 +80,9 @@ def saved_pages(tmp_path):
 
 def test_search_query_keeps_only_content_words():
     assert search_query_from_question("What is the capital of Australia?") == "capital Australia"
-    assert search_query_from_question("Which language did Guido van Rossum create?") == \
-        "language Guido van Rossum create"
+    assert (
+        search_query_from_question("Which language did Guido van Rossum create?") == "language Guido van Rossum create"
+    )
     assert search_query_from_question("Who?") == "Who?"  # nothing left: fall back to the question
 
 
@@ -79,8 +94,7 @@ def test_wiki_source_fetches_once_then_serves_from_cache(tmp_path):
         if params.get("list") == "search":
             return {"query": {"search": [{"title": "Canberra"}, {"title": "Missing page"}]}}
         if params["titles"] == "Canberra":
-            return {"query": {"pages": [{"title": CANBERRA.title, "fullurl": CANBERRA.url,
-                                         "extract": CANBERRA.text}]}}
+            return {"query": {"pages": [{"title": CANBERRA.title, "fullurl": CANBERRA.url, "extract": CANBERRA.text}]}}
         return {"query": {"pages": [{"title": params["titles"], "missing": True}]}}
 
     online = WikiSource(tmp_path / "cache", fetch_json=fake_api, min_seconds_between_requests=0)
@@ -135,7 +149,7 @@ def test_split_text_respects_limit_and_overlaps():
     passages = split_text("\n\n".join(paragraphs), count_words, max_tokens=30, overlap_tokens=12)
     assert len(passages) > 1
     assert all(count_words(passage) <= 30 for passage in passages)
-    for previous, following in zip(passages, passages[1:]):
+    for previous, following in itertools.pairwise(passages):
         assert previous.split()[-1] in following.split()
     assert set(" ".join(passages).split()) == set(" ".join(paragraphs).split())
     with pytest.raises(ValueError):
@@ -151,8 +165,9 @@ def test_chunk_page_measures_with_project_tokenizer(project_tokenizer):
 
 
 def test_bm25_ranks_matching_passage_first():
-    ranker = BM25(["the cat sat on the mat", "planets orbit the sun; Jupiter is the largest planet",
-                   "dogs bark at cats"])
+    ranker = BM25(
+        ["the cat sat on the mat", "planets orbit the sun; Jupiter is the largest planet", "dogs bark at cats"]
+    )
     assert tokenize("The Planets") == ["planet"]
     top = ranker.top_k("Which is the largest planet?", k=3)
     assert top[0][0] == 1
@@ -162,8 +177,10 @@ def test_bm25_ranks_matching_passage_first():
 
 
 def test_fit_prompt_drops_then_trims_passages(project_tokenizer):
-    passages = [Passage("Canberra", "", CANBERRA.url, CANBERRA.text.split("\n\n")[0] * 4),
-                Passage("Sydney", "", SYDNEY.url, SYDNEY.text * 3)]
+    passages = [
+        Passage("Canberra", "", CANBERRA.url, CANBERRA.text.split("\n\n")[0] * 4),
+        Passage("Sydney", "", SYDNEY.url, SYDNEY.text * 3),
+    ]
     question = "What is the capital of Australia?"
     full_tokens = prompt_token_count(project_tokenizer, build_prompt(question, passages, chat=True), chat=True)
 
@@ -183,11 +200,30 @@ def test_fit_prompt_drops_then_trims_passages(project_tokenizer):
 
 def test_answer_end_to_end_with_tiny_model(saved_pages, project_tokenizer):
     torch.manual_seed(0)
-    config = ModelConfig(vocab_size=len(project_tokenizer), dim=64, n_layers=2, n_heads=4, n_kv_heads=2,
-                         ffn_hidden_dim=128, max_seq_len=256, gradient_checkpointing=False)
+    config = ModelConfig(
+        vocab_size=len(project_tokenizer),
+        dim=64,
+        n_layers=2,
+        n_heads=4,
+        n_kv_heads=2,
+        ffn_hidden_dim=128,
+        max_seq_len=256,
+        gradient_checkpointing=False,
+    )
     model = Transformer(config).eval()
-    pipeline = WikiRAG(model, project_tokenizer, torch.device("cpu"), saved_pages, chat=True, top_k=2, pages=2,
-                       token_budget=1024, max_new_tokens=16, passage_tokens=40, overlap_tokens=8)
+    pipeline = WikiRAG(
+        model,
+        project_tokenizer,
+        torch.device("cpu"),
+        saved_pages,
+        chat=True,
+        top_k=2,
+        pages=2,
+        token_budget=1024,
+        max_new_tokens=16,
+        passage_tokens=40,
+        overlap_tokens=8,
+    )
     assert pipeline.token_budget == 256  # capped at the model's context
     assert pipeline.prompt_budget == 256 - 16
 
@@ -252,6 +288,18 @@ def test_compare_scoring_and_report():
     assert contains_answer("The capital is Canberra.", ["Canberra"])
     assert not contains_answer("Australia is large.", ["Au"])  # whole words only
     assert contains_answer("about 299,792 km/s", ["299,792"])
-    report = build_report([{"question": "Q?", "answers": ["A"], "answer_with": "A", "answer_without": "B",
-                            "correct_with": True, "correct_without": False, "retrieval_hit": True}], "tiny")
+    report = build_report(
+        [
+            {
+                "question": "Q?",
+                "answers": ["A"],
+                "answer_with": "A",
+                "answer_without": "B",
+                "correct_with": True,
+                "correct_without": False,
+                "retrieval_hit": True,
+            }
+        ],
+        "tiny",
+    )
     assert "| With retrieval | 1/1 (100%) |" in report and "| Without retrieval | 0/1 (0%) |" in report

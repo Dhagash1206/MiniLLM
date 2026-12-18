@@ -157,7 +157,12 @@ def load_preference_pairs(dataset_name: str, split: str, max_pairs: int, seed: i
 
 
 def build_dpo_dataset(
-    tokenizer_dir: str, dataset_name: str, split: str, max_pairs: int, max_seq_len: int, seed: int,
+    tokenizer_dir: str,
+    dataset_name: str,
+    split: str,
+    max_pairs: int,
+    max_seq_len: int,
+    seed: int,
 ) -> list[dict]:
     safe_name = dataset_name.replace("/", "__")
     cache_path = Path(f"data/cache/dpo_{safe_name}_{split}_n{max_pairs}_len{max_seq_len}_seed{seed}.pt")

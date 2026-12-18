@@ -27,14 +27,20 @@ NORMAL_TOKEN_TYPE = 1
 
 def permute_for_llama_cpp(weights: np.ndarray, num_heads: int) -> np.ndarray:
     """HF "rotate_half" RoPE layout -> llama.cpp's interleaved layout (same as convert_hf_to_gguf.py)."""
-    return (weights.reshape(num_heads, 2, weights.shape[0] // num_heads // 2, *weights.shape[1:])
-            .swapaxes(1, 2).reshape(weights.shape))
+    return (
+        weights.reshape(num_heads, 2, weights.shape[0] // num_heads // 2, *weights.shape[1:])
+        .swapaxes(1, 2)
+        .reshape(weights.shape)
+    )
 
 
 def tensor_name(name: str) -> str | None:
     """MiniLLM state-dict name -> GGUF tensor name (None = skip)."""
-    fixed = {"embed_tokens.weight": "token_embd.weight", "norm.weight": "output_norm.weight",
-             "lm_head.weight": "output.weight"}
+    fixed = {
+        "embed_tokens.weight": "token_embd.weight",
+        "norm.weight": "output_norm.weight",
+        "lm_head.weight": "output.weight",
+    }
     if name in fixed:
         return fixed[name]
     parts = name.split(".")  # layers.<i>.<module>.<proj>.weight
@@ -64,8 +70,9 @@ def load_vocab(tokenizer_dir: Path) -> tuple[list[str], list[int], list[str], di
     tokens = [""] * (max(vocab.values()) + 1)
     for token, token_id in vocab.items():
         tokens[token_id] = token
-    token_types = [SPECIAL_TOKEN_TYPE if token_id in special_ids else NORMAL_TOKEN_TYPE
-                   for token_id in range(len(tokens))]
+    token_types = [
+        SPECIAL_TOKEN_TYPE if token_id in special_ids else NORMAL_TOKEN_TYPE for token_id in range(len(tokens))
+    ]
     merges = [merge if isinstance(merge, str) else " ".join(merge) for merge in tokenizer_json["model"]["merges"]]
     config_path = tokenizer_dir / "tokenizer_config.json"
     tokenizer_config = json.loads(config_path.read_text()) if config_path.exists() else {}

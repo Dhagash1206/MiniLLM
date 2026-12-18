@@ -70,9 +70,12 @@ def write_summary(out_dir: Path) -> None:
         return
     domains = sorted({domain for _, _, losses in rows for domain in losses})
     base = next((losses for name, _, losses in rows if name == "base"), None)
-    lines = ["# Ablations (proxy model, final validation loss; lower is better)", "",
-             "| Variant | Overrides | " + " | ".join(f"val {domain}" for domain in domains) + " |",
-             "|---" * (len(domains) + 2) + "|"]
+    lines = [
+        "# Ablations (proxy model, final validation loss; lower is better)",
+        "",
+        "| Variant | Overrides | " + " | ".join(f"val {domain}" for domain in domains) + " |",
+        "|---" * (len(domains) + 2) + "|",
+    ]
     for name, overrides, losses in rows:
         cells = []
         for domain in domains:
@@ -80,9 +83,12 @@ def write_summary(out_dir: Path) -> None:
             delta = f" ({value - base[domain]:+.3f})" if base and value is not None and name != "base" else ""
             cells.append(f"{value:.3f}{delta}" if value is not None else "-")
         lines.append(f"| {name} | `{overrides}` | " + " | ".join(cells) + " |")
-    lines += ["", "Mix variants change the training mix, so compare them on each domain separately, not on the mean.",
-              "near_dedup trains on different shards, so its validation sets differ too: compare it on the "
-              "downstream evals (RunSuite), not on this loss alone."]
+    lines += [
+        "",
+        "Mix variants change the training mix, so compare them on each domain separately, not on the mean.",
+        "near_dedup trains on different shards, so its validation sets differ too: compare it on the "
+        "downstream evals (RunSuite), not on this loss alone.",
+    ]
     (out_dir / "SUMMARY.md").write_text("\n".join(lines) + "\n")
     print((out_dir / "SUMMARY.md").read_text())
 
@@ -93,8 +99,11 @@ def main() -> None:
     parser.add_argument("--only", nargs="+", choices=list(VARIANTS), default=list(VARIANTS))
     parser.add_argument("--total-tokens", type=float, default=None, help="Override train.total_tokens for all")
     parser.add_argument("--out-dir", default="results/ablations")
-    parser.add_argument("--dedup-tokens-dir", default=None,
-                        help="Shards prepared with PrepareShards --near-dedup; enables the near_dedup variant")
+    parser.add_argument(
+        "--dedup-tokens-dir",
+        default=None,
+        help="Shards prepared with PrepareShards --near-dedup; enables the near_dedup variant",
+    )
     parser.add_argument("--wandb", action="store_true", help="Log every variant to the config's W&B project")
     parser.add_argument("--summary-only", action="store_true")
     parser.add_argument("overrides", nargs="*", help="Extra section.key=value overrides applied to every variant")
@@ -120,8 +129,12 @@ def main() -> None:
                     print(f"[{name}] skipped: pass --dedup-tokens-dir (shards built with --near-dedup)")
                     continue
                 variant_overrides.append(f"data.tokens_dir={args.dedup_tokens_dir}")
-            overrides = [*args.overrides, *variant_overrides, f"train.checkpoint_dir=checkpoints_ablations/{name}",
-                         f"wandb.run_name=ablation-{name}"]
+            overrides = [
+                *args.overrides,
+                *variant_overrides,
+                f"train.checkpoint_dir=checkpoints_ablations/{name}",
+                f"wandb.run_name=ablation-{name}",
+            ]
             if args.wandb:
                 overrides.append("wandb.enabled=true")
             if args.total_tokens:

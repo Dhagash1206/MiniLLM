@@ -31,8 +31,12 @@ def ensure_tokenizer_available(data_config) -> Path:
         raise FileNotFoundError(f"No tokenizer at {tokenizer_path} and data.hub_repo is not set")
     from huggingface_hub import snapshot_download
 
-    root = snapshot_download(repo_id=data_config.hub_repo, repo_type="dataset", allow_patterns=["tokenizer/*"],
-                             local_dir=str(Path(data_config.tokens_dir)))
+    root = snapshot_download(
+        repo_id=data_config.hub_repo,
+        repo_type="dataset",
+        allow_patterns=["tokenizer/*"],
+        local_dir=str(Path(data_config.tokens_dir)),
+    )
     downloaded = Path(root) / "tokenizer"
     if downloaded.resolve() != tokenizer_path.resolve():
         import shutil
@@ -99,8 +103,9 @@ class PretrainSampler:
             missing = set(domain_mix) - set(shard_domains)
             if missing:
                 raise ValueError(f"domain_mix names domains without shards: {sorted(missing)}")
-            domain_of_shard = np.array([sorted(domain_mix).index(domain) if domain in domain_mix else -1
-                                        for domain in shard_domains])
+            domain_of_shard = np.array(
+                [sorted(domain_mix).index(domain) if domain in domain_mix else -1 for domain in shard_domains]
+            )
             self.window_domain = domain_of_shard[self.window_shard]
         self._epoch = -1
         self._order: np.ndarray | None = None
@@ -112,8 +117,11 @@ class PretrainSampler:
             self._order = self._mixed_order(rng) if self.domain_mix else rng.permutation(self.num_windows)
             # A separate generator, so the visiting order stays what it was before offsets existed.
             offset_rng = np.random.default_rng([self.seed, epoch])
-            self._shard_offsets = (np.zeros(len(self.shards), dtype=np.int64) if epoch == 0
-                                   else offset_rng.integers(0, self.seq_len, size=len(self.shards)))
+            self._shard_offsets = (
+                np.zeros(len(self.shards), dtype=np.int64)
+                if epoch == 0
+                else offset_rng.integers(0, self.seq_len, size=len(self.shards))
+            )
             self._epoch = epoch
         return self._order
 

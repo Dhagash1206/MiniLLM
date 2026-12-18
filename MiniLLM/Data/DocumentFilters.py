@@ -28,9 +28,27 @@ SECRET_PATTERNS = [
 ]
 
 PERMISSIVE_LICENSES = {
-    "mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "bsd-3-clause-clear", "isc",
-    "unlicense", "cc0-1.0", "0bsd", "zlib", "mit-0", "bsl-1.0", "wtfpl", "python-2.0",
-    "psf-2.0", "artistic-2.0", "upl-1.0", "ms-pl", "x11", "postgresql", "ncsa",
+    "mit",
+    "apache-2.0",
+    "bsd-2-clause",
+    "bsd-3-clause",
+    "bsd-3-clause-clear",
+    "isc",
+    "unlicense",
+    "cc0-1.0",
+    "0bsd",
+    "zlib",
+    "mit-0",
+    "bsl-1.0",
+    "wtfpl",
+    "python-2.0",
+    "psf-2.0",
+    "artistic-2.0",
+    "upl-1.0",
+    "ms-pl",
+    "x11",
+    "postgresql",
+    "ncsa",
 }
 
 # Copyleft/proprietary headers inside a file override the repo-level license tag.
@@ -78,9 +96,14 @@ class MinHashLSH:
         width = self.shingle_words
         shingles = {" ".join(words[index : index + width]) for index in range(max(1, len(words) - width + 1))}
         shingle_hashes = np.fromiter(
-            (int.from_bytes(hashlib.blake2b(shingle.encode("utf-8", errors="ignore"), digest_size=4).digest(),
-                            "little") for shingle in shingles),
-            dtype=np.uint64, count=len(shingles),
+            (
+                int.from_bytes(
+                    hashlib.blake2b(shingle.encode("utf-8", errors="ignore"), digest_size=4).digest(), "little"
+                )
+                for shingle in shingles
+            ),
+            dtype=np.uint64,
+            count=len(shingles),
         )
         # Universal hashing (a*h + b) mod p; uint64 overflow wraps, which still mixes bits well (as in datasketch).
         with np.errstate(over="ignore"):
@@ -90,8 +113,9 @@ class MinHashLSH:
     def is_duplicate(self, text: str) -> bool:
         bands = self.signature(text).reshape(self.num_bands, self.rows_per_band)
         keys = [
-            int.from_bytes(hashlib.blake2b(band_index.to_bytes(2, "little") + band.tobytes(), digest_size=8).digest(),
-                           "little")
+            int.from_bytes(
+                hashlib.blake2b(band_index.to_bytes(2, "little") + band.tobytes(), digest_size=8).digest(), "little"
+            )
             for band_index, band in enumerate(bands)
         ]
         if any(key in self.band_keys for key in keys):
@@ -189,9 +213,7 @@ def code_quality_ok(text: str, record: dict | None = None) -> bool:
 
     # Mostly-data files (huge INSERT dumps, number arrays) teach little.
     digit_fraction = sum(char.isdigit() for char in text) / len(text)
-    if digit_fraction > 0.4:
-        return False
-    return True
+    return digit_fraction <= 0.4
 
 
 def code_document_ok(text: str, record: dict) -> bool:

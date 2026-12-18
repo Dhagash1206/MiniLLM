@@ -15,8 +15,14 @@ import json
 import re
 from pathlib import Path
 
-from MiniLLM.Evaluation.Common import (CODE_STOP_STRINGS, load_eval_model, load_eval_tokenizer, pick_device,
-                                      run_python, truncate_completion)
+from MiniLLM.Evaluation.Common import (
+    CODE_STOP_STRINGS,
+    load_eval_model,
+    load_eval_tokenizer,
+    pick_device,
+    run_python,
+    truncate_completion,
+)
 from MiniLLM.Evaluation.TextGeneration import generate_texts
 
 CODE_BLOCK = re.compile(r"```(?:python|py)?\s*\n(.*?)(?:```|$)", re.DOTALL)
@@ -46,8 +52,9 @@ def passes_tests(code: str, problem: dict, timeout_seconds: float = 10.0) -> boo
     return run_python(program, timeout_seconds)
 
 
-def run(model_path: str, tokenizer_dir: str | None, chat: bool, limit: int | None, output: str,
-        batch_size: int = 16) -> dict:
+def run(
+    model_path: str, tokenizer_dir: str | None, chat: bool, limit: int | None, output: str, batch_size: int = 16
+) -> dict:
     from datasets import load_dataset
 
     device = pick_device()
@@ -63,8 +70,16 @@ def run(model_path: str, tokenizer_dir: str | None, chat: bool, limit: int | Non
     for chunk_start in range(0, len(problems), chunk_size):
         chunk = problems[chunk_start : chunk_start + chunk_size]
         prompts = [build_prompt(problem, chat) for problem in chunk]
-        completions = generate_texts(model, tokenizer, prompts, device, chat=chat, max_new_tokens=384,
-                                     stop_strings=None if chat else CODE_STOP_STRINGS, batch_size=batch_size)
+        completions = generate_texts(
+            model,
+            tokenizer,
+            prompts,
+            device,
+            chat=chat,
+            max_new_tokens=384,
+            stop_strings=None if chat else CODE_STOP_STRINGS,
+            batch_size=batch_size,
+        )
         for problem, prompt, completion in zip(chunk, prompts, completions):
             code = extract_code(completion, prompt, chat)
             success = passes_tests(code, problem)

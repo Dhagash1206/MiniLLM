@@ -63,7 +63,8 @@ def list_source_files(spec: SourceSpec, seed: int) -> list[str]:
     from huggingface_hub import HfApi
 
     files = sorted(
-        path for path in HfApi().list_repo_files(spec.dataset_path, repo_type="dataset")
+        path
+        for path in HfApi().list_repo_files(spec.dataset_path, repo_type="dataset")
         if path.startswith(spec.file_prefix) and path.endswith(".parquet")
     )
     if not files:
@@ -89,8 +90,11 @@ def download_file(spec: SourceSpec, file_path: str, download_dir: str | Path) ->
             if attempt == DOWNLOAD_ATTEMPTS:
                 raise
             wait_seconds = 30 * attempt
-            print(f"[download] {file_path} failed ({type(error).__name__}: {error}); "
-                  f"retry {attempt}/{DOWNLOAD_ATTEMPTS - 1} in {wait_seconds}s", flush=True)
+            print(
+                f"[download] {file_path} failed ({type(error).__name__}: {error}); "
+                f"retry {attempt}/{DOWNLOAD_ATTEMPTS - 1} in {wait_seconds}s",
+                flush=True,
+            )
             time.sleep(wait_seconds)
     raise AssertionError("unreachable")
 
@@ -170,10 +174,7 @@ def iter_documents(
     for record in records:
         stats.seen += 1
         text = record.get(spec.text_field) or ""
-        if spec.domain == "english":
-            keep = english_quality_ok(text, record)
-        else:
-            keep = code_document_ok(text, record)
+        keep = english_quality_ok(text, record) if spec.domain == "english" else code_document_ok(text, record)
         if not keep:
             stats.rejected += 1
             continue
