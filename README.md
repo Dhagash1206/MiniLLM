@@ -53,7 +53,7 @@ python -m MiniLLM.Training.Pretrain --config Configs/SmokeTest.yaml
   - Your own prompts in [EvalPrompts/CustomPrompts.jsonl](EvalPrompts/CustomPrompts.jsonl)
   - [RunSuite.py](MiniLLM/Evaluation/RunSuite.py) runs all of them for one model; `hf:<repo>` models (GPT-2, SmolLM2) go through the same harness as baselines. [Report.py](MiniLLM/Evaluation/Report.py) turns the scores and training log into `RESULTS.md`, `MODEL_CARD.md` and a loss-curve SVG.
 - **RAG** ([MiniLLM/RAG/](MiniLLM/RAG/)): answers questions from Wikipedia with Qwen3-4B-Instruct by default. The model plans its lookups; articles keep their tables and infoboxes; passages are ranked by BM25 + dense embeddings (reciprocal rank fusion) and a cross-encoder reranker; answers cite their passages and are checked for support; multi-hop questions get a second retrieval round. No fine-tuning. See [Answering from Wikipedia](#answering-from-wikipedia-rag).
-- **Demo** ([ChatSpace/](ChatSpace/)): a static Space (free for every account). [OnnxExport.py](MiniLLM/OnnxExport.py) exports the model to ONNX with a KV cache (fp32, plus int8 at ~135 MB), and Transformers.js runs it in a Web Worker in the visitor's browser: on WebGPU when available, otherwise int8 on WebAssembly (`?device=wasm` forces it). Deployed by [Scripts/DeploySpace.py](Scripts/DeploySpace.py).
+- **Demo** ([ChatSpace/](ChatSpace/)): a static Space (free for every account). [OnnxExport.py](MiniLLM/OnnxExport.py) exports the model to ONNX with a KV cache (fp32, plus int8 at ~135 MB), and Transformers.js runs it in a Web Worker in the visitor's browser: on WebGPU when available, otherwise int8 on WebAssembly (`?device=wasm` forces it). Deployed by [Scripts/DeploySpace.py](Scripts/DeploySpace.py). The page is plain JavaScript, with no HTML or CSS files: [ChatPage.js](ChatSpace/ChatPage.js) builds it, [ChatStyles.js](ChatSpace/ChatStyles.js) styles it (following the visitor's light/dark setting) and [ChatClient.js](ChatSpace/ChatClient.js) runs the chat. The deploy script writes the one-line `index.html` loader a static Space needs; `--preview` serves the page locally.
 
 ## Commands
 
@@ -66,6 +66,7 @@ torchrun --standalone --nproc_per_node=2 -m MiniLLM.Training.DPO --config Config
 python -m MiniLLM.HFExport --checkpoint checkpoints/sft/latest --push-to-hub $HF_USERNAME/minillm-125m-chat
 python -m MiniLLM.OnnxExport --model artifacts/hf_model --push-to-hub $HF_USERNAME/minillm-125m-chat
 python Scripts/DeploySpace.py --space $HF_USERNAME/minillm-chat --model-repo $HF_USERNAME/minillm-125m-chat
+python Scripts/DeploySpace.py --preview   # the chat page at http://127.0.0.1:8000/?model=$HF_USERNAME/minillm-125m-chat
 python -m MiniLLM.Evaluation.MBPP --model checkpoints/sft/latest --chat
 python -m MiniLLM.Training.Rollback --repo $HF_USERNAME/minillm-125m-ckpt --to step-03500   # dry run; add --yes
 python -m MiniLLM.GGUFExport --model checkpoints/sft/latest --tokenizer data/tokens/tokenizer --out artifacts/minillm-f16.gguf
