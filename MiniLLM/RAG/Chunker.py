@@ -12,8 +12,10 @@ from dataclasses import dataclass
 
 from MiniLLM.RAG.WikiSource import WikiPage
 
-DEFAULT_PASSAGE_TOKENS = 160
-DEFAULT_OVERLAP_TOKENS = 32
+# 256 tokens keeps a wide table row (~170 tokens for the Moon-walkers table) whole: cut in two, neither half
+# names both the row number and the person, and the reranker scored them 0.4-0.5 instead of 0.96.
+DEFAULT_PASSAGE_TOKENS = 256
+DEFAULT_OVERLAP_TOKENS = 48
 SECTION_HEADING = re.compile(r"^(={2,6})\s*(.+?)\s*\1\s*$", re.MULTILINE)
 # Matched as substrings, so "General and cited references" or "Notes and sources" are dropped too.
 SKIPPED_SECTION_WORDS = (

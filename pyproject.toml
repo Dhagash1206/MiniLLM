@@ -31,6 +31,9 @@ gguf = ["gguf>=0.17"]
 [tool.setuptools.packages.find]
 include = ["MiniLLM*"]
 
+[tool.setuptools.package-data]
+"MiniLLM.RAG" = ["*.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["Tests"]
 python_files = ["*Tests.py"]

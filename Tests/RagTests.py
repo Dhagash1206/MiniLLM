@@ -53,6 +53,12 @@ SYDNEY = WikiPage(
         "== Harbour ==\nThe Sydney Opera House stands on the harbour."
     ),
 )
+CANBERRA_HTML = (
+    "<p>Canberra is the capital city of Australia. It was founded in 1913 as a planned city.</p>"
+    "<h2>Geography</h2><p>The city lies at the northern end of the Australian Capital Territory.</p>"
+    "<h2>Climate</h2><p>Canberra has warm summers and cool winters with frequent frosts.</p>"
+    "<h2>See also</h2><ul><li>List of cities in Australia</li></ul><h2>References</h2>"
+)
 PYTHON = WikiPage(
     "Python (programming language)",
     "https://en.wikipedia.org/wiki/Python_(programming_language)",
@@ -93,17 +99,21 @@ def test_wiki_source_fetches_once_then_serves_from_cache(tmp_path):
         calls.append(params)
         if params.get("list") == "search":
             return {"query": {"search": [{"title": "Canberra"}, {"title": "Missing page"}]}}
-        if params["titles"] == "Canberra":
-            return {"query": {"pages": [{"title": CANBERRA.title, "fullurl": CANBERRA.url, "extract": CANBERRA.text}]}}
-        return {"query": {"pages": [{"title": params["titles"], "missing": True}]}}
+        if params["page"] == "Canberra":
+            return {"parse": {"title": "Canberra", "text": CANBERRA_HTML, "properties": {}}}
+        return {"error": {"code": "missingtitle"}}
 
     online = WikiSource(tmp_path / "cache", fetch_json=fake_api, min_seconds_between_requests=0)
-    assert online.pages_for_question("What is the capital of Australia?") == [CANBERRA]
+    pages = online.pages_for_question("What is the capital of Australia?")
+    assert [(page.title, page.url) for page in pages] == [(CANBERRA.title, CANBERRA.url)]
+    assert pages[0].text.startswith("Canberra is the capital city of Australia.")
+    assert [heading for heading, _ in split_sections(pages[0].text)] == ["", "Geography", "Climate"]
     assert calls[0]["srsearch"] == "capital Australia"
+    assert calls[1]["action"] == "parse"
     assert len(calls) == 3  # one search + two page lookups
 
     offline = WikiSource(tmp_path / "cache", offline=True)
-    assert offline.pages_for_question("What is the capital of Australia?") == [CANBERRA]
+    assert offline.pages_for_question("What is the capital of Australia?") == pages
     assert offline.page("Never fetched") is None
     with pytest.raises(OfflineError):
         offline._call_api({"action": "query"})
