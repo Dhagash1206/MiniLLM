@@ -16,12 +16,12 @@ A ~110M-parameter Llama-style English and code model, trained from scratch on fr
 3. The notebooks clone https://github.com/Dhagash1206/MiniLLM. If you fork it, change `GITHUB_REPO` in each notebook.
 4. In each Kaggle notebook, add these secrets: `HF_TOKEN`, `HF_USERNAME`, `WANDB_API_KEY`. Turn Internet on.
 
-For local development:
+For local development (the RAG code and its tests also need Node.js 18+ on PATH):
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest -q                                   # 40 tests: model, KV cache, batching, HF/GGUF export, checkpoints, data, evals, RAG
+pytest -q                                   # 60 tests: model, KV cache, batching, HF/GGUF export, checkpoints, data, evals, RAG
 python Scripts/MakeDebugData.py           # offline tiny dataset
 python -m MiniLLM.Training.Pretrain --config Configs/SmokeTest.yaml
 ```
@@ -52,7 +52,7 @@ python -m MiniLLM.Training.Pretrain --config Configs/SmokeTest.yaml
   - Perplexity on the English and code validation shards
   - Your own prompts in [EvalPrompts/CustomPrompts.jsonl](EvalPrompts/CustomPrompts.jsonl)
   - [RunSuite.py](MiniLLM/Evaluation/RunSuite.py) runs all of them for one model; `hf:<repo>` models (GPT-2, SmolLM2) go through the same harness as baselines. [Report.py](MiniLLM/Evaluation/Report.py) turns the scores and training log into `RESULTS.md`, `MODEL_CARD.md` and a loss-curve SVG.
-- **RAG** ([MiniLLM/RAG/](MiniLLM/RAG/)): answers questions from Wikipedia passages, with Qwen3-4B-Instruct as the default answer model. It fetches and caches articles, chunks them with the model's tokenizer and ranks passages with from-scratch BM25. The passages go into a prompt that fits a 1024-token budget. It uses only the standard library, with no fine-tuning. See [Answering from Wikipedia](#answering-from-wikipedia-rag).
+- **RAG** ([MiniLLM/RAG/](MiniLLM/RAG/)): answers questions from Wikipedia with Qwen3-4B-Instruct by default. The model plans its lookups; articles keep their tables and infoboxes; passages are ranked by BM25 + dense embeddings (reciprocal rank fusion) and a cross-encoder reranker; answers cite their passages and are checked for support; multi-hop questions get a second retrieval round. No fine-tuning. See [Answering from Wikipedia](#answering-from-wikipedia-rag).
 - **Demo** ([ChatSpace/](ChatSpace/)): a static Space (free for every account). [OnnxExport.py](MiniLLM/OnnxExport.py) exports the model to ONNX with a KV cache (fp32, plus int8 at ~135 MB), and Transformers.js runs it in a Web Worker in the visitor's browser: on WebGPU when available, otherwise int8 on WebAssembly (`?device=wasm` forces it). Deployed by [Scripts/DeploySpace.py](Scripts/DeploySpace.py).
 
 ## Commands
@@ -135,44 +135,51 @@ For LoRA instead of full fine-tuning, add `sft.lora_enabled=true` to the SFT com
 
 ## Answering from Wikipedia (RAG)
 
-[MiniLLM/RAG/](MiniLLM/RAG/) gives the model facts at question time instead of training them in. It uses Wikipedia, BM25 and the standard library only, with no fine-tuning.
+[MiniLLM/RAG/](MiniLLM/RAG/) gives the model facts at question time instead of training them in. No fine-tuning: a planner, hybrid retrieval, cited answers and a grounding check, in plain PyTorch + transformers. Articles are rendered to text by a JavaScript script, so `node` (Node.js 18+) must be on PATH.
 
-1. **Fetch** ([WikiSource.py](MiniLLM/RAG/WikiSource.py)): search the Wikipedia API with the question's content words. Download the top 4 articles as plain text and cache them in `data/wiki_cache/`. Requests are spaced 1 s apart, and HTTP 429 and 5xx responses are retried, honouring `Retry-After`.
-2. **Chunk** ([Chunker.py](MiniLLM/RAG/Chunker.py)): split articles at their `== Section ==` headings and drop reference-style sections. Pack the text into ~160-token passages, overlapping by 32 tokens and counted with the model's tokenizer.
-3. **Rank** ([BM25.py](MiniLLM/RAG/BM25.py)): BM25 written from scratch. Opening passages, which summarize an article's key facts, get a 1.5× boost. The top 3 passages are kept, at most 2 per article.
-4. **Answer** ([Answer.py](MiniLLM/RAG/Answer.py)):
-   - The passages go into the prompt: the model's chat template for instruct/SFT/DPO models, and a plain `Question: … Answer:` prompt for base checkpoints.
-   - The prompt and answer together fit a 1024-token budget, capped at the model's context. Lower-ranked passages are dropped first, then the best one is trimmed.
-   - The answer comes from `generate_text`, with greedy decoding.
+| Stage | File | What it does |
+|---|---|---|
+| Plan | [Planner.py](MiniLLM/RAG/Planner.py) | The generator proposes up to 4 article titles (the question's subject and each likely answer), 3 keyword searches and a hypothetical answer sentence (HyDE), as JSON. |
+| Fetch | [WikiSource.py](MiniLLM/RAG/WikiSource.py), [WikiRender.js](MiniLLM/RAG/WikiRender.js) | Planned titles, then search hits interleaved across queries (6 articles per round). Articles come from the parse API, and WikiRender.js (run by Node.js) renders them to text that keeps **tables** (one row per line, every cell labelled with its column, rowspans expanded) and **infoboxes** (a "Key facts" section). Disambiguation pages are skipped. Cached in `data/wiki_cache/`; requests are spaced 1 s apart and 429/5xx are retried, honouring `Retry-After`. |
+| Chunk | [Chunker.py](MiniLLM/RAG/Chunker.py) | Split at section headings (reference sections dropped), then ~256-token passages with 48-token overlap, counted with the generator's tokenizer, so a table row stays whole. |
+| Rank | [Retriever.py](MiniLLM/RAG/Retriever.py), [Encoders.py](MiniLLM/RAG/Encoders.py), [BM25.py](MiniLLM/RAG/BM25.py) | BM25 (from scratch) and dense cosine similarity (bge-small-en-v1.5) for the question, sub-questions, planned queries and the hypothesis, fused with weighted reciprocal rank fusion (planner hints count half; the question's own top hits always go through). The top 50 are rescored by a cross-encoder (bge-reranker-base), whose order is fused once more with the question's dense and BM25 ranks, so one fooled ranker cannot bury the obvious passage. The best 5 go to the prompt, at most 2 per section and 3 per article. |
+| Answer | [Answer.py](MiniLLM/RAG/Answer.py) | Passages are fitted into a 2048-token budget. The model first lists the cited facts that answer each part of the question (`Evidence:`), then answers in at most two sentences with `[n]` citations, or says `NOT FOUND` (`Answer:`). Only the answer is shown, cited and verified: told to answer straight away, Qwen said `NOT FOUND` whenever two passages had to be combined. |
+| Verify | [Grounding.py](MiniLLM/RAG/Grounding.py) | The generator judges whether the passages it was given state its answer: support = P(Yes) / (P(Yes) + P(No)) from one forward pass. |
+| Iterate | [Answer.py](MiniLLM/RAG/Answer.py) | `NOT FOUND` or support < 0.5 starts round 2: the planner sees the top passages and the lead of every fetched article, and plans the next lookup (multi-hop: Eurovision 2025 → Basel, Switzerland → Bern). Two of the five prompt slots are kept for the new round's pages. |
+| Fall back | [Answer.py](MiniLLM/RAG/Answer.py) | Still nothing, or support below 0.1 (the model's own knowledge with a borrowed citation): the model answers from its own knowledge, labelled as such (`--no-fallback` says `NOT FOUND` instead). |
 
 ```bash
-python -m MiniLLM.RAG.Answer "What is the capital of Australia?"                       # Qwen3-4B-Instruct, bf16
-python -m MiniLLM.RAG.Answer --compare --show-passages "Who wrote Pride and Prejudice?"   # with vs without retrieval
-python -m MiniLLM.RAG.Answer --model checkpoints/sft/latest --offline "..."            # cached pages only
-python -m MiniLLM.RAG.Compare                       # EvalPrompts/RagQuestions.jsonl -> results/rag_comparison.md
+python -m MiniLLM.RAG.Answer "Who was the second person to walk on the Moon?"   # Qwen3-4B-Instruct, bf16
+python -m MiniLLM.RAG.Answer --trace "What is the capital of the country that hosted Eurovision 2025?"
+python -m MiniLLM.RAG.Answer --json --compare "Who won the 2025 Nobel Prize in Literature?"
+python -m MiniLLM.RAG.Answer --retriever bm25 --no-planner --no-verify --rounds 1 "..."   # classic RAG
+python -m MiniLLM.RAG.Answer --model checkpoints/sft/latest --offline "..."   # a MiniLLM checkpoint, cached pages
+python -m MiniLLM.RAG.Compare           # EvalPrompts/RagHardQuestions.jsonl -> results/rag_comparison.md
 ```
 
-`--model` defaults to `hf:Qwen/Qwen3-4B-Instruct-2507`, loaded in bfloat16 (`--dtype`): about 8 GB of weights and 9 GB peak memory, so it fits a 16 GB Mac. It also accepts any other `hf:<repo>` or a MiniLLM checkpoint folder, so every model runs through the same pipeline. Set `WIKI_USER_AGENT` to identify yourself to Wikimedia if you fetch many pages. [Tests/RagTests.py](Tests/RagTests.py) runs offline on saved pages, a fake API and a tiny model.
+The output names its source (`Wikipedia, verified (support 0.98)`, or the model's own knowledge), marks the cited passages with `*` and shows each passage's reranker score and BM25 and dense ranks. `--trace` prints every round's plan, fetched pages, top passages and per-stage timings.
 
-**With vs without retrieval** (15 factual questions, measured 2026-11-11 and 2026-11-12). An answer counts as correct when it contains an accepted answer as whole words. "Hit" means that answer appeared in the prompt's passages.
+`--model` defaults to `hf:Qwen/Qwen3-4B-Instruct-2507` in bfloat16 (`--dtype`): about 8 GB of weights, so it fits a 16 GB Mac; the encoder and reranker add ~0.6 GB in fp16. Any other `hf:<repo>` or a MiniLLM checkpoint also works. Base (non-chat) checkpoints cannot plan, cite or verify, so they get hybrid retrieval and a plain `Question: … Answer:` prompt. Set `WIKI_USER_AGENT` to identify yourself to Wikimedia if you fetch many pages. [Tests/RagTests.py](Tests/RagTests.py) and [Tests/RagAdvancedTests.py](Tests/RagAdvancedTests.py) run offline with a fake API, fake encoders and a tiny model; nothing is downloaded.
 
-| Model | Without retrieval | With retrieval | Hit |
+### Results
+
+[EvalPrompts/RagHardQuestions.jsonl](EvalPrompts/RagHardQuestions.jsonl) holds 23 questions picked so the model cannot answer them from memory: 5 whose answer sits in a Wikipedia table, 12 about events of 2024–25 (after the model's training data), 4 multi-hop, 1 unanswerable and 1 control. Qwen3-4B-Instruct in bf16 on a 16 GB Mac; an answer counts as correct when it contains an expected keyword.
+
+| | Closed book | Classic RAG | This pipeline |
 |---|---|---|---|
-| MiniLLM 42M base (`checkpoints_local/pretrain`, 512-token context) | 0/15 | 0/15 | 14/15 |
-| SmolLM2-360M-Instruct (`hf:`, reference) | 13/15 | 14/15 | 15/15 |
-| Qwen3-4B-Instruct-2507 (`hf:`, default, bf16) | 15/15 | 14/15 | 15/15 |
+| Correct (23) | 8 (35%) | 16 (70%) | 22 (96%) |
+| Table facts (5) | 3 | 4 | 5 |
+| 2024–25 events (12) | 1 | 8 | 12 |
+| Multi-hop (4) | 2 | 3 | 3 |
+| Unanswerable (1) | 1 | 0 | 1 |
+| Control (1) | 1 | 1 | 1 |
+| Answer in the prompt passages | – | 15 | 21 |
+| Answered from Wikipedia | – | 14 | 20 |
+| A cited passage holds the answer | – | 13 of 14 | 20 of 20 |
+| Verified by the grounding check | – | – | 20 of 20 |
+| Seconds per question | – | 13 | 23 |
 
-What this shows:
-
-- **Retrieval works.** The right fact was in the prompt for 14–15 of the 15 questions.
-- **The 42M base model can't use it.** It never saw a question-answer format and isn't trained enough to read the passages.
-- **A model that can read gains from retrieval.** For SmolLM2-360M, retrieval fixed two answers it got wrong without passages: Canberra, and the speed of light.
-- **Qwen3-4B already knows these facts.** It answered all 15 without passages. With retrieval it refused two questions, Jupiter and Neil Armstrong, because BM25 picked passages that mention the answer without stating it, and the prompt tells the model to say when the passages lack the answer. The keyword check still counts the Armstrong refusal as correct, so the real score with retrieval is 13/15. Retrieval pays off for a strong model on facts it was not trained on, which this question set does not test.
-
-Remaining misses:
-
-- Wikipedia search never returns the Nile article for "longest river in Africa". With Qwen's tokenizer the chunks change, and a passage from another article that names the Nile reaches the prompt.
-- The "Eiffel Tower (Paris, Texas)" article outranks the real one. The keyword scoring still counts that answer as correct.
+Closed book is the same model without retrieval: it says the 2025 events "have not yet taken place". Classic RAG (`--retriever bm25 --no-planner --no-verify --rounds 1`) runs one keyword search on the question and ranks passages with BM25; it found only 2 of the 5 table answers and named a novel's character as the first person on Mars. The pipeline's miss is multi-hop: its second round found that Basel, Switzerland hosted Eurovision 2025 and passages naming Bern, but the model did not join the two facts and fell back to its own wrong guess, labelled as such. Times are with the article cache warm; each uncached article or search adds about a second (requests are spaced 1 s apart). `Compare` writes the full per-question reports to `results/`, which is not committed.
 
 ## Hub repos created
 

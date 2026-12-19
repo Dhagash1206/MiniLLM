@@ -217,7 +217,7 @@ def test_answer_end_to_end_with_tiny_model(saved_pages, project_tokenizer):
         n_heads=4,
         n_kv_heads=2,
         ffn_hidden_dim=128,
-        max_seq_len=256,
+        max_seq_len=512,
         gradient_checkpointing=False,
     )
     model = Transformer(config).eval()
@@ -233,9 +233,10 @@ def test_answer_end_to_end_with_tiny_model(saved_pages, project_tokenizer):
         max_new_tokens=16,
         passage_tokens=40,
         overlap_tokens=8,
+        max_per_page=2,
     )
-    assert pipeline.token_budget == 256  # capped at the model's context
-    assert pipeline.prompt_budget == 256 - 16
+    assert pipeline.token_budget == 512  # capped at the model's context
+    assert pipeline.prompt_budget == 512 - 16
 
     result = pipeline.answer("What is the capital of Australia?")
     assert isinstance(result.answer, str)
@@ -312,4 +313,5 @@ def test_compare_scoring_and_report():
         ],
         "tiny",
     )
-    assert "| With retrieval | 1/1 (100%) |" in report and "| Without retrieval | 0/1 (0%) |" in report
+    assert "| Correct with retrieval | 1/1 (100%) |" in report and "| Correct without retrieval | 0/1 (0%) |" in report
+    assert "| Citation hit (a cited passage holds the answer) | - |" in report  # metric absent: not applicable
