@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 
 from MiniLLM.Data.ShardLoader import ValidationSet
-from MiniLLM.Evaluation.Common import autocast_context, load_eval_model, pick_device
+from MiniLLM.Evaluation.EvalUtils import autocast_context, load_eval_model, pick_device
 
 
 @torch.no_grad()

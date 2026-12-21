@@ -13,7 +13,7 @@ import json
 import torch
 import torch.nn.functional as F
 
-from MiniLLM.Evaluation.Common import autocast_context, load_eval_model, load_eval_tokenizer, pick_device
+from MiniLLM.Evaluation.EvalUtils import autocast_context, load_eval_model, load_eval_tokenizer, pick_device
 
 
 def load_examples() -> list[dict]:

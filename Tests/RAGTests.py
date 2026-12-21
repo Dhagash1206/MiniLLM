@@ -12,7 +12,7 @@ import torch
 
 from MiniLLM.Config import ModelConfig
 from MiniLLM.Data.Tokenizer import load_tokenizer
-from MiniLLM.Evaluation.Common import HFCausalLMAdapter, load_eval_model
+from MiniLLM.Evaluation.EvalUtils import HFCausalLMAdapter, load_eval_model
 from MiniLLM.Model import Transformer
 from MiniLLM.RAG.Answer import (
     DEFAULT_MODEL,
@@ -52,6 +52,12 @@ SYDNEY = WikiPage(
         "Sydney is the most populous city in Australia. It is not the capital.\n\n"
         "== Harbour ==\nThe Sydney Opera House stands on the harbour."
     ),
+)
+CANBERRA_HTML = (
+    "<p>Canberra is the capital city of Australia. It was founded in 1913 as a planned city.</p>"
+    "<h2>Geography</h2><p>The city lies at the northern end of the Australian Capital Territory.</p>"
+    "<h2>Climate</h2><p>Canberra has warm summers and cool winters with frequent frosts.</p>"
+    "<h2>See also</h2><ul><li>List of cities in Australia</li></ul><h2>References</h2>"
 )
 PYTHON = WikiPage(
     "Python (programming language)",
@@ -93,17 +99,21 @@ def test_wiki_source_fetches_once_then_serves_from_cache(tmp_path):
         calls.append(params)
         if params.get("list") == "search":
             return {"query": {"search": [{"title": "Canberra"}, {"title": "Missing page"}]}}
-        if params["titles"] == "Canberra":
-            return {"query": {"pages": [{"title": CANBERRA.title, "fullurl": CANBERRA.url, "extract": CANBERRA.text}]}}
-        return {"query": {"pages": [{"title": params["titles"], "missing": True}]}}
+        if params["page"] == "Canberra":
+            return {"parse": {"title": "Canberra", "text": CANBERRA_HTML, "properties": {}}}
+        return {"error": {"code": "missingtitle"}}
 
     online = WikiSource(tmp_path / "cache", fetch_json=fake_api, min_seconds_between_requests=0)
-    assert online.pages_for_question("What is the capital of Australia?") == [CANBERRA]
+    pages = online.pages_for_question("What is the capital of Australia?")
+    assert [(page.title, page.url) for page in pages] == [(CANBERRA.title, CANBERRA.url)]
+    assert pages[0].text.startswith("Canberra is the capital city of Australia.")
+    assert [heading for heading, _ in split_sections(pages[0].text)] == ["", "Geography", "Climate"]
     assert calls[0]["srsearch"] == "capital Australia"
+    assert calls[1]["action"] == "parse"
     assert len(calls) == 3  # one search + two page lookups
 
     offline = WikiSource(tmp_path / "cache", offline=True)
-    assert offline.pages_for_question("What is the capital of Australia?") == [CANBERRA]
+    assert offline.pages_for_question("What is the capital of Australia?") == pages
     assert offline.page("Never fetched") is None
     with pytest.raises(OfflineError):
         offline._call_api({"action": "query"})
@@ -207,7 +217,7 @@ def test_answer_end_to_end_with_tiny_model(saved_pages, project_tokenizer):
         n_heads=4,
         n_kv_heads=2,
         ffn_hidden_dim=128,
-        max_seq_len=256,
+        max_seq_len=512,
         gradient_checkpointing=False,
     )
     model = Transformer(config).eval()
@@ -223,9 +233,10 @@ def test_answer_end_to_end_with_tiny_model(saved_pages, project_tokenizer):
         max_new_tokens=16,
         passage_tokens=40,
         overlap_tokens=8,
+        max_per_page=2,
     )
-    assert pipeline.token_budget == 256  # capped at the model's context
-    assert pipeline.prompt_budget == 256 - 16
+    assert pipeline.token_budget == 512  # capped at the model's context
+    assert pipeline.prompt_budget == 512 - 16
 
     result = pipeline.answer("What is the capital of Australia?")
     assert isinstance(result.answer, str)
@@ -302,4 +313,5 @@ def test_compare_scoring_and_report():
         ],
         "tiny",
     )
-    assert "| With retrieval | 1/1 (100%) |" in report and "| Without retrieval | 0/1 (0%) |" in report
+    assert "| Correct with retrieval | 1/1 (100%) |" in report and "| Correct without retrieval | 0/1 (0%) |" in report
+    assert "| Citation hit (a cited passage holds the answer) | - |" in report  # metric absent: not applicable

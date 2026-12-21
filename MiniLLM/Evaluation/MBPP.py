@@ -1,6 +1,6 @@
 """MBPP (sanitized test split) pass@1 with batched greedy decoding.
 
-Generated code runs in a resource-capped subprocess with an empty environment (see Common.run_python),
+Generated code runs in a resource-capped subprocess with an empty environment (see EvalUtils.run_python),
 which still allows network and file access: prefer a disposable machine (Kaggle/Colab).
 
 Usage:
@@ -15,7 +15,7 @@ import json
 import re
 from pathlib import Path
 
-from MiniLLM.Evaluation.Common import (
+from MiniLLM.Evaluation.EvalUtils import (
     CODE_STOP_STRINGS,
     load_eval_model,
     load_eval_tokenizer,

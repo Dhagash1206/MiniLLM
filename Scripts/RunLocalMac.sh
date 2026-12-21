@@ -4,7 +4,7 @@
 # Prepare data first:   TOTAL_TOKENS=1.6e8 Scripts/PrepareDataLocal.sh
 # Every stage resumes or is skipped when already done, so rerun after an interruption.
 # ALLOW_CODE_EXEC=1 adds MBPP + HumanEval, which execute model-written code in the sandbox of
-# MiniLLM/Evaluation/Common.run_python (resource caps, empty env; network and files stay reachable).
+# MiniLLM/Evaluation/EvalUtils.run_python (resource caps, empty env; network and files stay reachable).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,5 +35,5 @@ suite gpt2-small --model hf:openai-community/gpt2
 suite smollm2-135m --model hf:HuggingFaceTB/SmolLM2-135M
 
 stage report
-$PYTHON -m MiniLLM.Evaluation.Report --pretrain-log data/pretrain_local.log --config "$CONFIG" \
+$PYTHON -m MiniLLM.Evaluation.ResultsReport --pretrain-log data/pretrain_local.log --config "$CONFIG" \
     --model-name "$NAME-sft"
