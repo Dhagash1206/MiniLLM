@@ -10,4 +10,4 @@ PYTHON=${PYTHON:-.venv/bin/python}
 
 $PYTHON -m MiniLLM.Evaluation.RunSuite --name gpt2-small --model hf:openai-community/gpt2 "$@"
 $PYTHON -m MiniLLM.Evaluation.RunSuite --name smollm2-135m --model hf:HuggingFaceTB/SmolLM2-135M "$@"
-$PYTHON -m MiniLLM.Evaluation.Report
+$PYTHON -m MiniLLM.Evaluation.ResultsReport

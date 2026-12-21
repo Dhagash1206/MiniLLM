@@ -23,7 +23,7 @@ from collections.abc import Sequence
 
 import torch
 
-from MiniLLM.Evaluation.Common import autocast_context
+from MiniLLM.Evaluation.EvalUtils import autocast_context
 from MiniLLM.Evaluation.TextGeneration import format_prompt
 
 NOT_FOUND = "NOT FOUND"

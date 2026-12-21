@@ -1,7 +1,7 @@
 """Create/update the static chat Space (Transformers.js in the browser) and point it at the model repo.
 
 Static Spaces are free for every account. The model repo must be public and contain the
-`onnx/` folder written by `python -m MiniLLM.OnnxExport`, because visitors' browsers download it.
+`onnx/` folder written by `python -m MiniLLM.ONNXExport`, because visitors' browsers download it.
 The page is built by ChatSpace/ChatClient.js. A static Space still needs a document as its entry file,
 so this script writes the one-line `index.html` that loads the script; the repo holds no HTML or CSS.
 
@@ -47,7 +47,7 @@ def deploy(space: str, model_repo: str, private: bool) -> None:
     api = HfApi()
     model_files = api.list_repo_files(model_repo)
     if "onnx/model_quantized.onnx" not in model_files:
-        raise SystemExit(f"{model_repo} has no onnx/model_quantized.onnx; run MiniLLM.OnnxExport first")
+        raise SystemExit(f"{model_repo} has no onnx/model_quantized.onnx; run MiniLLM.ONNXExport first")
     if api.model_info(model_repo).private:
         raise SystemExit(f"{model_repo} is private; browsers cannot download it. Make it public first.")
 

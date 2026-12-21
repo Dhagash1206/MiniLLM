@@ -1,4 +1,4 @@
-"""Run every benchmark for one model and save results/<name>.json (input for Evaluation.Report).
+"""Run every benchmark for one model and save results/<name>.json (input for Evaluation.ResultsReport).
 
 Code benchmarks (MBPP, HumanEval) execute model-written code, so they only run with --allow-code-exec;
 use that on a disposable machine (Kaggle/Colab).

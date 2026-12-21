@@ -51,9 +51,9 @@ python -m MiniLLM.Training.Pretrain --config Configs/SmokeTest.yaml
   - MBPP and HumanEval pass@1 with batched greedy decoding. Model-written code runs in a subprocess with `resource.setrlimit` caps (CPU, memory, file size, open files, no new processes) and an empty environment, so tokens like `HF_TOKEN` never reach it. Network and file access are not blocked, so prefer a disposable machine.
   - Perplexity on the English and code validation shards
   - Your own prompts in [EvalPrompts/CustomPrompts.jsonl](EvalPrompts/CustomPrompts.jsonl)
-  - [RunSuite.py](MiniLLM/Evaluation/RunSuite.py) runs all of them for one model; `hf:<repo>` models (GPT-2, SmolLM2) go through the same harness as baselines. [Report.py](MiniLLM/Evaluation/Report.py) turns the scores and training log into `RESULTS.md`, `MODEL_CARD.md` and a loss-curve SVG.
+  - [RunSuite.py](MiniLLM/Evaluation/RunSuite.py) runs all of them for one model; `hf:<repo>` models (GPT-2, SmolLM2) go through the same harness as baselines. [ResultsReport.py](MiniLLM/Evaluation/ResultsReport.py) turns the scores and training log into `RESULTS.md`, `MODEL_CARD.md` and a loss-curve SVG.
 - **RAG** ([MiniLLM/RAG/](MiniLLM/RAG/)): answers questions from Wikipedia with Qwen3-4B-Instruct by default. The model plans its lookups; articles keep their tables and infoboxes; passages are ranked by BM25 + dense embeddings (reciprocal rank fusion) and a cross-encoder reranker; answers cite their passages and are checked for support; multi-hop questions get a second retrieval round. No fine-tuning. See [Answering from Wikipedia](#answering-from-wikipedia-rag).
-- **Demo** ([ChatSpace/](ChatSpace/)): a static Space (free for every account). [OnnxExport.py](MiniLLM/OnnxExport.py) exports the model to ONNX with a KV cache (fp32, plus int8 at ~135 MB), and Transformers.js runs it in a Web Worker in the visitor's browser: on WebGPU when available, otherwise int8 on WebAssembly (`?device=wasm` forces it). Deployed by [Scripts/DeploySpace.py](Scripts/DeploySpace.py). The page is plain JavaScript, with no HTML or CSS files: [ChatPage.js](ChatSpace/ChatPage.js) builds it, [ChatStyles.js](ChatSpace/ChatStyles.js) styles it (following the visitor's light/dark setting) and [ChatClient.js](ChatSpace/ChatClient.js) runs the chat. The deploy script writes the one-line `index.html` loader a static Space needs; `--preview` serves the page locally.
+- **Demo** ([ChatSpace/](ChatSpace/)): a static Space (free for every account). [ONNXExport.py](MiniLLM/ONNXExport.py) exports the model to ONNX with a KV cache (fp32, plus int8 at ~135 MB), and Transformers.js runs it in a Web Worker in the visitor's browser: on WebGPU when available, otherwise int8 on WebAssembly (`?device=wasm` forces it). Deployed by [Scripts/DeploySpace.py](Scripts/DeploySpace.py). The page is plain JavaScript, with no HTML or CSS files: [ChatPage.js](ChatSpace/ChatPage.js) builds it, [ChatStyles.js](ChatSpace/ChatStyles.js) styles it (following the visitor's light/dark setting) and [ChatClient.js](ChatSpace/ChatClient.js) runs the chat. The deploy script writes the one-line `index.html` loader a static Space needs; `--preview` serves the page locally.
 
 ## Commands
 
@@ -64,7 +64,7 @@ torchrun --standalone --nproc_per_node=2 -m MiniLLM.Training.Pretrain --config C
 torchrun --standalone --nproc_per_node=2 -m MiniLLM.Training.SFT --config Configs/Run125M.yaml
 torchrun --standalone --nproc_per_node=2 -m MiniLLM.Training.DPO --config Configs/Run125M.yaml
 python -m MiniLLM.HFExport --checkpoint checkpoints/sft/latest --push-to-hub $HF_USERNAME/minillm-125m-chat
-python -m MiniLLM.OnnxExport --model artifacts/hf_model --push-to-hub $HF_USERNAME/minillm-125m-chat
+python -m MiniLLM.ONNXExport --model artifacts/hf_model --push-to-hub $HF_USERNAME/minillm-125m-chat
 python Scripts/DeploySpace.py --space $HF_USERNAME/minillm-chat --model-repo $HF_USERNAME/minillm-125m-chat
 python Scripts/DeploySpace.py --preview   # the chat page at http://127.0.0.1:8000/?model=$HF_USERNAME/minillm-125m-chat
 python -m MiniLLM.Evaluation.MBPP --model checkpoints/sft/latest --chat
@@ -78,7 +78,7 @@ python -m MiniLLM.GGUFExport --model checkpoints/sft/latest --tokenizer data/tok
 python -m MiniLLM.Evaluation.RunSuite --name minillm-sft --model checkpoints/sft/latest \
     --tokenizer data/tokens/tokenizer --tokens-dir data/tokens --chat --allow-code-exec
 Scripts/RunBaselines.sh --allow-code-exec    # GPT-2 small and SmolLM2-135M on the same harness
-python -m MiniLLM.Evaluation.Report --pretrain-log <pretrain log> --config Configs/Run125M.yaml --model-name minillm-sft
+python -m MiniLLM.Evaluation.ResultsReport --pretrain-log <pretrain log> --config Configs/Run125M.yaml --model-name minillm-sft
 ```
 
 The report lands in `results/report/` (`RESULTS.md`, `MODEL_CARD.md`, `loss_curve.svg`). No measured numbers are published yet; the targets under [Expectations](#expectations) are estimates until this has been run.
@@ -155,16 +155,16 @@ python -m MiniLLM.RAG.Answer --trace "What is the capital of the country that ho
 python -m MiniLLM.RAG.Answer --json --compare "Who won the 2025 Nobel Prize in Literature?"
 python -m MiniLLM.RAG.Answer --retriever bm25 --no-planner --no-verify --rounds 1 "..."   # classic RAG
 python -m MiniLLM.RAG.Answer --model checkpoints/sft/latest --offline "..."   # a MiniLLM checkpoint, cached pages
-python -m MiniLLM.RAG.Compare           # EvalPrompts/RagHardQuestions.jsonl -> results/rag_comparison.md
+python -m MiniLLM.RAG.Compare           # EvalPrompts/RAGHardQuestions.jsonl -> results/rag_comparison.md
 ```
 
 The output names its source (`Wikipedia, verified (support 0.98)`, or the model's own knowledge), marks the cited passages with `*` and shows each passage's reranker score and BM25 and dense ranks. `--trace` prints every round's plan, fetched pages, top passages and per-stage timings.
 
-`--model` defaults to `hf:Qwen/Qwen3-4B-Instruct-2507` in bfloat16 (`--dtype`): about 8 GB of weights, so it fits a 16 GB Mac; the encoder and reranker add ~0.6 GB in fp16. Any other `hf:<repo>` or a MiniLLM checkpoint also works. Base (non-chat) checkpoints cannot plan, cite or verify, so they get hybrid retrieval and a plain `Question: … Answer:` prompt. Set `WIKI_USER_AGENT` to identify yourself to Wikimedia if you fetch many pages. [Tests/RagTests.py](Tests/RagTests.py) and [Tests/RagAdvancedTests.py](Tests/RagAdvancedTests.py) run offline with a fake API, fake encoders and a tiny model; nothing is downloaded.
+`--model` defaults to `hf:Qwen/Qwen3-4B-Instruct-2507` in bfloat16 (`--dtype`): about 8 GB of weights, so it fits a 16 GB Mac; the encoder and reranker add ~0.6 GB in fp16. Any other `hf:<repo>` or a MiniLLM checkpoint also works. Base (non-chat) checkpoints cannot plan, cite or verify, so they get hybrid retrieval and a plain `Question: … Answer:` prompt. Set `WIKI_USER_AGENT` to identify yourself to Wikimedia if you fetch many pages. [Tests/RAGTests.py](Tests/RAGTests.py) and [Tests/RAGAdvancedTests.py](Tests/RAGAdvancedTests.py) run offline with a fake API, fake encoders and a tiny model; nothing is downloaded.
 
 ### Results
 
-[EvalPrompts/RagHardQuestions.jsonl](EvalPrompts/RagHardQuestions.jsonl) holds 23 questions picked so the model cannot answer them from memory: 5 whose answer sits in a Wikipedia table, 12 about events of 2024–25 (after the model's training data), 4 multi-hop, 1 unanswerable and 1 control. Qwen3-4B-Instruct in bf16 on a 16 GB Mac; an answer counts as correct when it contains an expected keyword.
+[EvalPrompts/RAGHardQuestions.jsonl](EvalPrompts/RAGHardQuestions.jsonl) holds 23 questions picked so the model cannot answer them from memory: 5 whose answer sits in a Wikipedia table, 12 about events of 2024–25 (after the model's training data), 4 multi-hop, 1 unanswerable and 1 control. Qwen3-4B-Instruct in bf16 on a 16 GB Mac; an answer counts as correct when it contains an expected keyword.
 
 | | Closed book | Classic RAG | This pipeline |
 |---|---|---|---|

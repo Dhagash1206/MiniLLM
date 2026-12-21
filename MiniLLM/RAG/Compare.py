@@ -1,12 +1,12 @@
 """Measure what retrieval adds: answer a question set with and without Wikipedia passages.
 
-    python -m MiniLLM.RAG.Compare                                    # EvalPrompts/RagHardQuestions.jsonl
-    python -m MiniLLM.RAG.Compare --questions EvalPrompts/RagQuestions.jsonl --out results/rag_easy.md
+    python -m MiniLLM.RAG.Compare                                    # EvalPrompts/RAGHardQuestions.jsonl
+    python -m MiniLLM.RAG.Compare --questions EvalPrompts/RAGQuestions.jsonl --out results/rag_easy.md
     python -m MiniLLM.RAG.Compare --retriever bm25 --no-planner --no-verify --rounds 1   # ablation: classic RAG
     python -m MiniLLM.RAG.Compare --offline                          # rerun on the cached pages only
 
 The default set is built so retrieval has to matter: table lookups, events after the model's training cutoff,
-multi-hop questions, one unanswerable question and one control. (The older RagQuestions.jsonl holds famous facts
+multi-hop questions, one unanswerable question and one control. (The older RAGQuestions.jsonl holds famous facts
 that Qwen3-4B answers 15/15 without retrieval, so it cannot show what retrieval adds.)
 
 Scoring. An answer is correct when it contains one of the accepted answers as whole words (case-insensitive),
@@ -28,7 +28,7 @@ from pathlib import Path
 from MiniLLM.RAG.Answer import SOURCE_WIKIPEDIA, add_pipeline_arguments, describe_pipeline, load_pipeline
 from MiniLLM.RAG.Grounding import strip_citations
 
-DEFAULT_QUESTIONS = "EvalPrompts/RagHardQuestions.jsonl"
+DEFAULT_QUESTIONS = "EvalPrompts/RAGHardQuestions.jsonl"
 DEFAULT_REPORT = "results/rag_comparison.md"
 
 

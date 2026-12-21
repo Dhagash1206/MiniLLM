@@ -5,7 +5,7 @@ and returns `logits` and `present.{i}.key/value`, matching what Transformers.js 
 decoder, so the browser demo gets KV-cached generation.
 
 Usage (needs `pip install -e ".[web]"`; onnxruntime has no Python 3.15 wheels yet):
-    python -m MiniLLM.OnnxExport --model artifacts/hf_model --push-to-hub $HF_USERNAME/minillm-125m-chat
+    python -m MiniLLM.ONNXExport --model artifacts/hf_model --push-to-hub $HF_USERNAME/minillm-125m-chat
 """
 
 from __future__ import annotations

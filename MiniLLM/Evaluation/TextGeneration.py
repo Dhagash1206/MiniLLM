@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import torch
 
 from MiniLLM.Data.Tokenizer import IM_END
-from MiniLLM.Evaluation.Common import autocast_context
+from MiniLLM.Evaluation.EvalUtils import autocast_context
 
 
 def format_prompt(tokenizer, prompt: str, chat: bool) -> str:

@@ -1,6 +1,6 @@
-from MiniLLM.Evaluation.Common import run_python, truncate_completion
+from MiniLLM.Evaluation.EvalUtils import run_python, truncate_completion
 from MiniLLM.Evaluation.HumanEval import build_program
-from MiniLLM.Evaluation.Report import loss_curve_svg, parse_training_log, results_table
+from MiniLLM.Evaluation.ResultsReport import loss_curve_svg, parse_training_log, results_table
 
 HUMANEVAL_PROBLEM = {
     "prompt": 'def add(a, b):\n    """Return a + b."""\n',

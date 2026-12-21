@@ -7,8 +7,8 @@ Writes into --out-dir:
     MODEL_CARD.md    model card filled from the config and the scores of --model-name
 
 Usage:
-    python -m MiniLLM.Evaluation.Report --pretrain-log data/pretrain_local.log --config Configs/RunLocalMac.yaml \
-        --model-name minillm-sft
+    python -m MiniLLM.Evaluation.ResultsReport --pretrain-log data/pretrain_local.log \
+        --config Configs/RunLocalMac.yaml --model-name minillm-sft
 """
 
 from __future__ import annotations

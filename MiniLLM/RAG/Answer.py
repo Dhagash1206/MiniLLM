@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, field, replace
 
 import torch
 
-from MiniLLM.Evaluation.Common import HF_PREFIX, load_eval_model, load_eval_tokenizer, pick_device
+from MiniLLM.Evaluation.EvalUtils import HF_PREFIX, load_eval_model, load_eval_tokenizer, pick_device
 from MiniLLM.Evaluation.TextGeneration import format_prompt, generate_text
 from MiniLLM.RAG.Chunker import (
     DEFAULT_OVERLAP_TOKENS,

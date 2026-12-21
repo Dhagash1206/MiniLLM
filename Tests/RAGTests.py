@@ -12,7 +12,7 @@ import torch
 
 from MiniLLM.Config import ModelConfig
 from MiniLLM.Data.Tokenizer import load_tokenizer
-from MiniLLM.Evaluation.Common import HFCausalLMAdapter, load_eval_model
+from MiniLLM.Evaluation.EvalUtils import HFCausalLMAdapter, load_eval_model
 from MiniLLM.Model import Transformer
 from MiniLLM.RAG.Answer import (
     DEFAULT_MODEL,
